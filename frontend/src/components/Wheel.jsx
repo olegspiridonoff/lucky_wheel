@@ -207,20 +207,27 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
             каждая СТРОКА — отдельный поворот <g rotate(90-midDeg)> со своим
             радиальным смещением translate(r,0). Строки занимают НЕПЕРЕСЕКАЮЩИЕСЯ
             радиальные полосы [r_i, r_{i+1}], поэтому физически не могут наехать
-            друг на друга даже при переполнении ширины сектора. Блок начинается
-            за краем ступицы и центрируется в свободном коридоре. */}
+            друг на друга даже при переполнении ширины сектора.
+            Размещение — ОТ ЦЕНТРА: блок начинается сразу за ступицей и растёт
+            к ободу (не сдвигается наружу, как делалось раньше). Если длинному
+            названию не хватает места, шрифт уменьшается, чтобы весь блок
+            гарантированно остался внутри сектора. */}
         {paths.map(({ seg, midDeg, i }) => {
           const isGold = i % 2 === 1;
           const lines = wrapName(seg.name);
-          const fs = fontSizeFor(lines, n);
-          const lineH = fs * 1.45;
           const fillText = isGold ? '#241a02' : '#fffbe9';
           const rot = `rotate(${90 - midDeg} ${CX} ${CY})`;
-          // Коридор текста: от края ступицы (+9) до внутреннего обода (-10)
-          const zoneStart = HUB_R + 9;   // 65
+          // Коридор текста: от края ступицы (+8) до внутреннего обода (-10)
+          const zoneStart = HUB_R + 8;   // 64
           const zoneEnd = R - 10;        // 224
-          const blockLen = lines.length * lineH;
-          const startR = Math.max(zoneStart, zoneEnd - blockLen);
+          let fs = fontSizeFor(lines, n);
+          let lineH = fs * 1.3;
+          // Стартуем от центра; при переполнении уменьшаем шрифт, а не уезжаем к ободу
+          while (lines.length * lineH > zoneEnd - zoneStart && fs > 9) {
+            fs -= 1;
+            lineH = fs * 1.3;
+          }
+          const startR = zoneStart;
           return (
             <g key={'t' + (seg.id ?? i)} filter="url(#labelShadow)">
               {lines.map((w, j) => (
