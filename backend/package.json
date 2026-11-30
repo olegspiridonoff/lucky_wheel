@@ -1,0 +1,11 @@
+{
+  "name": "krzmi-wheel-admin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KRZMI Wheel of Fortune — single-file admin UI (served from backend/public/admin). This npm package only provides dev-server convenience.",
+  "type": "module",
+  "scripts": {
+    "dev:php": "php -S localhost:8080 -t ../backend/public ../backend/public/router.php",
+    "serve:admin": "npx --yes serve ../backend/public/admin -l 5174"
+  }
+}
