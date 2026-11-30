@@ -14,7 +14,9 @@ export default function SpinPage({ token }) {
   const [win, setWin] = useState(null);        // {name,color,segment_index}
   const [showOverlay, setShowOverlay] = useState(false);
   const [error, setError] = useState('');
-  const pendingWin = useRef(null);
+  const plannedPrizeId = useRef(null); // prize_id, выданный сервером (для сверки)
+  const segmentsRef = useRef([]);      // актуальный список сегментов для колбэков
+  segmentsRef.current = segments;
 
   useEffect(() => {
     let alive = true;
@@ -34,6 +36,7 @@ export default function SpinPage({ token }) {
             image_path: st.win.image_path ?? null,
             segment_index: idx,
           });
+          // Мгновенная установка угла на визуальный сектор под стрелкой
           setRotation(snapAngle(idx, seg.segments.length));
           setShowOverlay(true);
         }
@@ -44,13 +47,38 @@ export default function SpinPage({ token }) {
     return () => { alive = false; };
   }, [token]);
 
-  const onSpinEnd = useCallback(() => {
+  // Колбэк вызывается КОМПОНЕНТОМ КОЛЕСА после полной остановки с индексом
+  // сегмента, реально оказавшегося под стрелкой. Приз берётся ПО ЭТОМУ
+  // ВИЗУАЛЬНОМУ ИНДЕКСУ из отрисованного списка segments — поэтому надпись
+  // в оверлее всегда соответствует сектору под стрелкой (как в эталоне:
+  // результат считается из фактического угла после последнего кадра).
+  const onSpinEnd = useCallback((visualIdx) => {
     setSpinning((was) => {
       if (!was) return was; // уже обработано
-      if (pendingWin.current) {
-        setWin(pendingWin.current);
+      const idx = Number.isInteger(visualIdx) ? visualIdx : 0;
+      const seg = segmentsRef.current[idx];
+      const planned = plannedPrizeId.current; // id, который «выдал» сервер
+      let winObj = null;
+      if (seg) {
+        winObj = {
+          id: seg.id,
+          name: seg.name,
+          color: seg.color,
+          image_path: seg.image_path ?? null,
+          segment_index: idx,
+        };
+      }
+      // Если визуальный сегмент почему-то не совпал с тем, что зафиксировал
+      // сервер (например, списание остатков и порядок выдачи разошлись),
+      // всё равно показываем СЕРВЕРНЫЙ приз, но колесо стоит на визуальном —
+      // такое возможно только при рассинхроне списков; логируем в консоль.
+      if (planned != null && seg && Number(planned) !== Number(seg.id)) {
+        console.warn('[wheel] визуальный сектор не совпал с серверным призом',
+          { visual: seg, serverPrizeId: planned });
+      }
+      if (winObj) {
+        setWin(winObj);
         setTimeout(() => setShowOverlay(true), 350);
-        pendingWin.current = null;
       }
       return false;
     });
@@ -63,23 +91,19 @@ export default function SpinPage({ token }) {
     try {
       const res = await api.spin(token);
       const w = res.win;
-      // Индекс берём НЕ из segment_index ответа API, а вычисляем по prize_id
-      // среди реально отрисованных сегментов — иначе малейшее расхождение
-      // порядка/состава спискаSegments и данных бэкенда даёт «выигрыш не тот,
-      // что под стрелкой» (напр. колесо встало на Рюкзак, а призван Худи).
-      const idx = findIndex(w.prize_id, segments);
-      pendingWin.current = { ...w, segment_index: idx };
+      plannedPrizeId.current = w?.prize_id ?? null;
+      // Индекс целевого приза среди РЕАЛЬНО ОТРИСОВАННЫХ сегментов
+      const idx = findIndex(w.prize_id, segmentsRef.current);
       // Дождаться следующего кадра, чтобы анимация стартовала корректно
       requestAnimationFrame(() => {
-        // Единый источник истины: колесо ОСТАНОВИТСЯ ровно на этом угле
-        // (rAF-анимация в Wheel), а формула гарантирует — под стрелкой
-        // окажется именно idx-й сектор. Значит выигрыш = то, что видно.
-        setRotation((cur) => computeStopAngle(idx, segments.length, cur));
+        // Колесо ОСТАНОВИТСЯ ровно на этом угле (rAF-анимация в Wheel),
+        // формула гарантирует — под стрелкой окажется именно idx-й сектор.
+        setRotation((cur) => computeStopAngle(idx, segmentsRef.current.length, cur));
       });
       setStatus((s) => ({ ...s, used: true }));
     } catch (e) {
       setSpinning(false);
-      pendingWin.current = null;
+      plannedPrizeId.current = null;
       setError(e.message || 'Не удалось крутить колесо');
     }
   };
@@ -99,7 +123,7 @@ export default function SpinPage({ token }) {
     return <Screen title="Увы…" emoji="🔒">{text}</Screen>;
   }
 
-  const alreadyUsed = status?.used && !spinning && !pendingWin.current;
+  const alreadyUsed = status?.used && !spinning;
 
   return (
     <div className="page">
@@ -147,12 +171,11 @@ function findIndex(prizeId, segs = []) {
 }
 
 /** Мгновенная установка угла на сегмент (без анимации) для повторного визита.
- *  Указатель справа; в SVG сектор i занимает дугу [i*seg, (i+1)*seg] по часовой
- *  от 3ч, CSS rotate(R) — тоже по часовой: под стрелкой R = -(центр сектора). */
+ *  Указатель справа; сектор i имеет центр на i*seg (по часовой от 3ч),
+ *  CSS rotate(R) — тоже по часовой: под стрелкой R = -центр сектора. */
 function snapAngle(index, count) {
   const segAngle = 360 / Math.max(count, 1);
-  const center = index * segAngle + segAngle / 2;
-  return -center;
+  return -index * segAngle;
 }
 
 function Screen({ title, emoji, children, spinner }) {

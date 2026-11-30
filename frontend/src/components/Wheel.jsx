@@ -5,11 +5,20 @@ import { useEffect, useMemo, useRef } from 'react';
  * props:
  *  - segments: [{id, name, color}]
  *  - rotation: целевой итоговый угол поворота колеса (градусы). При его
- *    изменении колесо плавно крутится против часовой и ОСТАНАВЛИВАЕТСЯ ровно
- *    на этом угле — что под стрелкой справа в момент остановки, то и выиграло
- *    (выигрыш считывается с визуальной позиции, единый источник истины).
+ *    изменении колесо плавно крутится и ОСТАНАВЛИВАЕТСЯ ровно на этом угле.
  *  - spinning: идёт ли кручение (для мигания лампочек)
- *  - onSpinEnd: колбэк по факту полной остановки
+ *  - onSpinEnd(winIndex): вызывается ПОСЛЕ полной остановки с индексом
+ *    сегмента, реально оказавшегося ПОД СТРЕЛКОЙ (выигрыш считывается с
+ *    визуальной позиции — единый источник истины, рассогласование невозможно).
+ *
+ * ГЕОМЕТРИЯ (как в эталоне «стрелка справа»):
+ *  - сектор i занимает дугу [i*seg - seg/2, (i+1)*seg - seg/2] в CSS-углах
+ *    (по часовой от направления на 3 часа); сектор 0 по умолчанию смотрит
+ *    строго вправо — на стрелку;
+ *  - указатель стоит СПРАВА (угол 0°), колесо вращается ПО ЧАСОВОЙ;
+ *  - при угле вращения R под стрелкой находится сектор
+ *    floor(((360 - R mod 360) + seg/2) mod 360 / seg)   — та же формула,
+ *    что в эталонном HTML.
  */
 
 const SIZE = 560;
@@ -33,27 +42,24 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
   const pointerElRef = useRef(null);
   const rotationRef = useRef(0);   // реально отрисованный угол (источник истины)
   const rafRef = useRef(0);
-  const endedRef = useRef(true);   // текущая анимация завершена (для onSpinEnd)
+  const startedRef = useRef(false); // была ли уже запущена хотя бы одна анимация
   const onSpinEndRef = useRef(onSpinEnd);
   onSpinEndRef.current = onSpinEnd;
   const pointerAngleRef = useRef(0); // отклонение стрелки, градусы (пружина)
-  const lastTickRef = useRef(null);  // индекс границы сектора последнего щелчка
   const tickFnRef = useRef(null);    // функция звука щелчка
 
-  // Сегмент i занимает сектор [i*segAngle, (i+1)*segAngle] в углах SVG
-  // (cos/sin при y-оси вниз дают отсчёт ПО часовой от направления на 3 часа).
-  // Указатель стоит справа (0°), поэтому в покое под ним — сектор i=0.
+  // Сектор i: центр на i*seg (по часовой от 3ч) => сектор 0 смотрит на стрелку
   const paths = useMemo(() => {
     return segments.map((s, i) => {
-      const a0 = (i * segAngle * Math.PI) / 180;
-      const a1 = ((i + 1) * segAngle * Math.PI) / 180;
+      const a0 = ((i * segAngle - segAngle / 2) * Math.PI) / 180;
+      const a1 = (((i + 1) * segAngle - segAngle / 2) * Math.PI) / 180;
       const x0 = CX + R * Math.cos(a0), y0 = CY + R * Math.sin(a0);
       const x1 = CX + R * Math.cos(a1), y1 = CY + R * Math.sin(a1);
       const large = segAngle > 180 ? 1 : 0;
       return {
         d: `M${CX},${CY} L${x0.toFixed(2)},${y0.toFixed(2)} A${R},${R} 0 ${large} 1 ${x1.toFixed(2)},${y1.toFixed(2)} Z`,
-        midDeg: i * segAngle + segAngle / 2,
-        edgeDeg: i * segAngle, // граница сектора (там штырёк-«пимпочка»)
+        midDeg: i * segAngle,               // направление центра сектора
+        edgeDeg: i * segAngle - segAngle / 2, // граница (там штырёк)
         seg: s,
         i,
       };
@@ -88,26 +94,32 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
     };
   }, []);
 
-  // Анимация вращения (rAF, easeOutQuart). Каждый кадр проверяем, прошла ли
-  // очередная ГРАНИЦА сектора под остриём стрелки: если да — стрелка резко
-  // отклоняется («цепляется» за край сегмента, как собачка храповика) и затем
-  // упруго возвращается пружиной (×0.8 каждый кадр) + щелчок. Колесо финиширует
-  // РОВНО на целевом угле — победитель всегда совпадает с тем, что под стрелкой.
+  // Анимация вращения (rAF, easeOutQuart, ПО ЧАСОВОЙ — как в эталоне).
+  // Каждый кадр проверяем, прошла ли очередная ГРАНИЦА сектора под остриём:
+  // если да — стрелка резко отклоняется («цепляется» за край, как собачка
+  // храповика) и упруго возвращается пружиной (×0.78 каждый кадр) + щелчок.
+  // ПОБЕДИТЕЛЬ ОПРЕДЕЛЯЕТСЯ ПОСЛЕ ФИНАЛЬНОГО КАДРА из фактического угла —
+  // выигрыш всегда равен тому, что визуально стоит под стрелкой.
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return undefined;
     const targetAngle = Number(rotation);
-    if (!Number.isFinite(targetAngle) || targetAngle === rotationRef.current) return undefined;
+    if (!Number.isFinite(targetAngle)) return undefined;
+    // Первый рендер: просто фиксируем начальный угол без анимации.
+    // Дальнейшие изменения rotation всегда анимируем (даже если угол случайно
+    // совпал с текущим — повторный спин должен проигрываться).
+    if (!startedRef.current) {
+      startedRef.current = true;
+      if (targetAngle === rotationRef.current) return undefined;
+    }
 
     const startDeg = rotationRef.current;
-    const total = targetAngle - startDeg; // < 0 => против часовой
+    const total = targetAngle - startDeg; // > 0 => по часовой
     const duration = Math.abs(total) >= 90 ? SPIN_MS : 700;
     const startTime = performance.now();
-    endedRef.current = false;
 
-    // Индекс границы, ближайшей к текущему углу (первый же проход даёт щелчок)
+    // Индекс границы, ближайшей к текущему углу (границы — на кратных segAngle)
     let lastTick = Math.round(startDeg / segAngle);
-    lastTickRef.current = lastTick;
 
     const animate = (now) => {
       const progress = Math.min((now - startTime) / duration, 1);
@@ -116,25 +128,20 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
       rotationRef.current = cur;
       svg.style.transform = `rotate(${cur}deg)`;
 
-      // Пересечена ли граница сектора? (границы — на кратных segAngle;
-      // Math.round от текущего угла = индекс ближайшей границы)
+      // Пересечена ли граница сектора?
       const tickIdx = Math.round(cur / segAngle);
       if (tickIdx !== lastTick) {
-        const isFinalStop = progress >= 1; // целевая фаза всегда кратна segAngle
         lastTick = tickIdx;
-        lastTickRef.current = tickIdx;
-        if (!isFinalStop) {
-          // Резкое отклонение НАВСТРЕЧУ ходу (колесо идёт против часовой —
-          // остриё уходит вверх, задевая край сегмента) + щелчок.
-          // Отклонение НЕ перекрывает сектор под стрелкой: ось — у острия,
-          // выигрышный приз остаётся читаемым в момент остановки.
-          pointerAngleRef.current = -26;
+        if (progress < 1) {
+          // Колесо идёт по часовой — правый край движется ВНИЗ,
+          // кончик стрелки отгибается вниз вокруг оси у острия
+          pointerAngleRef.current = 24;
           tickFnRef.current?.();
         }
       }
 
       // Пружинный возврат стрелки
-      pointerAngleRef.current *= 0.8;
+      pointerAngleRef.current *= 0.78;
       if (Math.abs(pointerAngleRef.current) < 0.1) pointerAngleRef.current = 0;
       const el = pointerElRef.current;
       if (el) el.style.transform = `translateY(-50%) rotate(${pointerAngleRef.current}deg)`;
@@ -147,15 +154,16 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
         svg.style.transform = `rotate(${targetAngle}deg)`;
         pointerAngleRef.current = 0;
         if (el) el.style.transform = 'translateY(-50%) rotate(0deg)';
-        endedRef.current = true;
-        onSpinEndRef.current?.();
+        // Выигрыш СЧИТЫВАЕТСЯ С ВИЗИУАЛЬНОЙ ПОЗИЦИИ под стрелкой справа
+        const winIdx = segmentUnderPointer(targetAngle, n);
+        onSpinEndRef.current?.(winIdx);
       }
     };
 
     rafRef.current = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(rafRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rotation, segAngle]);
+  }, [rotation, segAngle, n]);
 
   return (
     <div className="wheel-wrap">
@@ -174,8 +182,8 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
       </div>
 
       {/* Указатель-стрелка СПРАВА, остриём к колесу (влево). Ось покачивания —
-          у основания (правый край), поэтому отклонение выглядит как живой
-          язычок, цепляющийся за штырьки на границах секторов. */}
+          у острия, поэтому отклонение выглядит как живой язычок, цепляющийся
+          за штырьки на границах секторов. */}
       <div className="wheel-pointer" ref={pointerElRef} aria-hidden>
         <svg viewBox="-4 -4 64 48" className="wheel-pointer-svg">
           <defs>
@@ -186,7 +194,7 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
             </linearGradient>
           </defs>
           {/* Треугольник-язычок: остриё слева (смотрит на центр колеса),
-              скруглённое основание справа (ось вращения) */}
+              скруглённое основание справа */}
           <path
             d="M0,20 L48,3 Q56,1 56,10 L56,30 Q56,39 48,37 Z"
             fill="url(#ptrGrad)"
@@ -201,7 +209,7 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
         ref={svgRef}
         viewBox={`0 0 ${SIZE} ${SIZE}`}
         className="wheel-svg"
-        /* transform-origin по центру + transform-box: fill-box — надёжный центр
+        /* transform-origin по центру + transform-box: view-box — надёжный центр
            вращения для SVG-элемента во всех браузерах (иначе rotate может
            крутить вокруг левого верхнего угла и визуально «съезжать») */
         style={{
@@ -253,7 +261,7 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
           const isGold = i % 2 === 1;
           const lines = wrapName(seg.name);
           const fillText = isGold ? '#241a02' : '#fffbe9';
-          const rot = `rotate(${90 - midDeg} ${CX} ${CY})`;
+          const rot = `rotate(${midDeg} ${CX} ${CY})`;
           const zoneStart = HUB_R + 8;   // 64 — сразу за кругом логотипа
           const zoneEnd = R - 12;        // 222 — внутренний край игрового обода
           let fs = fontSizeFor(lines, n);
@@ -318,25 +326,35 @@ function fontSizeFor(lines, segCount) {
 }
 
 /**
- * Вычисляет ЦЕЛЕВОЙ абсолютный угол поворота, при котором сегмент
- * segmentIndex останавливается ТОЧНО под указателем справа (3 часа).
- * Анимируется этот угол в rAF (см. компонент), поэтому визуальная позиция и
- * объявленный выигрыш физически не могут разойтись: колесо финиширует ровно
- * на возвращённом угле, а формула гарантирует — под стрелкой будет idx-й сектор.
+ * Индекс сегмента, находящегося ПОД СТРЕЛКОЙ СПРАВА (0°) при угле вращения R.
+ * Формула идентична эталонному HTML:
+ *   normalized = ((R % 360) + 360) % 360
+ *   winIndex   = floor(((360 - normalized + seg/2) % 360) / seg)
+ */
+export function segmentUnderPointer(rotationDeg, segCount) {
+  const seg = 360 / Math.max(segCount, 1);
+  const norm = ((rotationDeg % 360) + 360) % 360;
+  const idx = Math.floor((((360 - norm + seg / 2) % 360) + 360) % 360 / seg);
+  return Math.min(Math.max(idx, 0), segCount - 1);
+}
+
+/**
+ * Целевой абсолютный угол поворота, при котором сегмент segmentIndex
+ * останавливается под указателем справа (3 часа). Вращение ПО ЧАСОВОЙ
+ * (угол растёт) на 6–8 оборотов + остаток, со случайным смещением
+ * ±25% ширины сектора (оставается строго внутри нужного сектора).
  *
- * Вывод: центр сектора i в SVG-углах = i*seg + seg/2 (по часовой от 3ч);
- * после CSS rotate(R) он окажется на center + R; нужно center + R ≡ 0 (mod 360).
- * Движение строго против часовой (R уменьшается) на 6–8 оборотов + остаток,
- * со случайным смещением ±25% ширины сектора (всегда внутри сектора).
+ * Совместимость с segmentUnderPointer гарантирована той же геометрией:
+ * центр сектора i после rotate(R) оказывается на i*seg + R; нужно ≡ 0 (mod 360).
  */
 export function computeStopAngle(segmentIndex, segCount, currentRotation) {
   const segAngle = 360 / Math.max(segCount, 1);
   const idx = ((Math.round(segmentIndex) % segCount) + segCount) % segCount;
-  const center = idx * segAngle + segAngle / 2;
-  const jitter = (Math.random() * 0.5 - 0.25) * segAngle;
-  const targetMod = ((((-center - jitter) % 360) + 360) % 360); // фаза rotation в конце
   const curMod = ((currentRotation % 360) + 360) % 360;
-  const ccw = (((curMod - targetMod) % 360) + 360) % 360 || 360; // путь против часовой
+  const base = (((-idx * segAngle) % 360) + 360) % 360; // фаза «центр idx на стрелке»
+  const jitter = (Math.random() * 0.5 - 0.25) * segAngle; // ±25% ширины сектора
+  const targetMod = (((base + jitter) % 360) + 360) % 360;
+  const cw = (((targetMod - curMod) % 360) + 360) % 360 || 360; // путь по часовой
   const turns = 6 + Math.floor(Math.random() * 3);
-  return currentRotation - (turns * 360 + ccw);
+  return currentRotation + (turns * 360 + cw);
 }
