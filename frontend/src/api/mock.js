@@ -10,20 +10,24 @@
  * в баннере режима теста (?mock=1&reset=1 или клик по ссылке "сбросить").
  */
 
-const DB_KEY = 'krzmi_mock_db_v1';
+// v2: семенные названия призов укорочены — старая база с длинными именами
+// и старыми токенами сбрасывается автоматически при загрузке
+const DB_KEY = 'krzmi_mock_db_v2';
 
+// Порядок = sort_order из sql/schema.sql, чтобы индексы сегментов мока
+// совпадали с колесом на боевом бэкенде
 const PRIZE_SEED = [
   { name: 'Банный халат',                   color: '#E74C3C', stock: 2 },
-  { name: 'Большое банное полотенце',        color: '#E67E22', stock: 5 },
+  { name: 'Банное полотенце',               color: '#E67E22', stock: 5 },
   { name: 'Термос',                         color: '#F1C40F', stock: 5 },
   { name: 'Рюкзак',                         color: '#2ECC71', stock: 3 },
   { name: 'Термокружка',                    color: '#1ABC9C', stock: 8 },
   { name: 'Безрукавка',                     color: '#3498DB', stock: 4 },
   { name: 'Шоппер',                         color: '#9B59B6', stock: 6 },
   { name: 'Панно',                          color: '#8E44AD', stock: 3 },
-  { name: 'Ящик шампанского (4 бутылки)',    color: '#C0392B', stock: 1 },
-  { name: 'Бутылочница (в форме АК-47)',     color: '#7F8C8D', stock: 2 },
-  { name: 'Скидка 10% на следующий заказ',  color: '#2980B9', stock: 50 },
+  { name: 'Шампанское',                     color: '#C0392B', stock: 1 },
+  { name: 'Бутылочница',                    color: '#7F8C8D', stock: 2 },
+  { name: 'Скидка 10%',                     color: '#2980B9', stock: 50 },
   { name: 'Худи',                           color: '#16A085', stock: 4 },
 ];
 

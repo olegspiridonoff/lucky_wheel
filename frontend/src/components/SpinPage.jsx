@@ -63,10 +63,15 @@ export default function SpinPage({ token }) {
     try {
       const res = await api.spin(token);
       const w = res.win;
-      pendingWin.current = w;
+      // Индекс берём НЕ из segment_index ответа API, а вычисляем по prize_id
+      // среди реально отрисованных сегментов — иначе малейшее расхождение
+      // порядка/состава спискаSegments и данных бэкенда даёт «выигрыш не тот,
+      // что под стрелкой» (напр. колесо встало на Рюкзак, а призван Худи).
+      const idx = findIndex(w.prize_id, segments);
+      pendingWin.current = { ...w, segment_index: idx };
       // Дождаться следующего кадра, чтобы transition стартовал корректно
       requestAnimationFrame(() => {
-        setRotation((cur) => computeStopAngle(w.segment_index, segments.length, cur));
+        setRotation((cur) => computeStopAngle(idx, segments.length, cur));
       });
       setStatus((s) => ({ ...s, used: true }));
     } catch (e) {

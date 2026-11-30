@@ -39,6 +39,8 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
   // Сегмент i занимает сектор [i*segAngle, (i+1)*segAngle] в углах SVG
   // (cos/sin при y-оси вниз дают отсчёт ПО часовой от направления на 3 часа).
   // Указатель стоит справа (0°), поэтому в покое под ним — сектор i=0.
+  // ВАЖНО: индексы считаются по тому же списку segments, который рисует колесо,
+  // а не по «сырому» ответу API — иначе порядок сегментов может разойтись.
   const paths = useMemo(() => {
     return segments.map((s, i) => {
       const a0 = (i * segAngle * Math.PI) / 180;
@@ -77,7 +79,7 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
 
     const n = Math.max(segments.length, 1);
     const segAngle = 360 / n;
-    const turns = 7; // ~7 оборотов за SPIN_MS (в пределах разброса computeStopAngle)
+    const turns = 8; // верхняя граница разброса computeStopAngle (6–8 об + <1 сектора)
     const totalDeg = turns * 360;
 
     // easing CSS cubic-bezier(x1,y1,x2,y2): по t находим прогресс p
@@ -200,42 +202,42 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
           return <path key={seg.id ?? i} d={d} fill={fill} stroke="#12142b" strokeWidth="2" />;
         })}
 
-        {/* Тексты вдоль сегментов (от ступицы к краю): блок строк центрируется
-            в свободной зоне между ступицей и ободом — на логотип не заезжает,
-            строки не накладываются друг на друга (высота блока учитывается) */}
+        {/* Тексты вдоль сегментов (от центра к краю), выровнены по левому краю
+            (как на реальном колесе фортуны). Ключевой момент против «каши»:
+            каждая СТРОКА — отдельный поворот <g rotate(90-midDeg)> со своим
+            радиальным смещением translate(r,0). Строки занимают НЕПЕРЕСЕКАЮЩИЕСЯ
+            радиальные полосы [r_i, r_{i+1}], поэтому физически не могут наехать
+            друг на друга даже при переполнении ширины сектора. Блок начинается
+            за краем ступицы и центрируется в свободном коридоре. */}
         {paths.map(({ seg, midDeg, i }) => {
           const isGold = i % 2 === 1;
-          const words = wrapName(seg.name);
-          const fs = fontSizeFor(words, n);
-          const lineH = fs * 1.35;
+          const lines = wrapName(seg.name);
+          const fs = fontSizeFor(lines, n);
+          const lineH = fs * 1.45;
           const fillText = isGold ? '#241a02' : '#fffbe9';
-          // Зона размещения текста: от края ступицы (+7) до внутреннего обода (-8)
-          const zoneStart = HUB_R + 7;   // 63
-          const zoneEnd = R - 8;         // 226
-          const blockH = (words.length - 1) * lineH; // расстояние между первой и последней строкой
-          // Центр блока строк по радиусу; при длинных блоках сдвигаем так,
-          // чтобы весь блок гарантированно лежал в [zoneStart, zoneEnd]
-          let blockCenter = (zoneStart + zoneEnd) / 2;
-          const halfSpan = blockH / 2 + fs * 0.62; // + половина высоты глифа строки
-          if (blockCenter - halfSpan < zoneStart) blockCenter = zoneStart + halfSpan;
-          if (blockCenter + halfSpan > zoneEnd) blockCenter = zoneEnd - halfSpan;
-          const startR = blockCenter - blockH / 2;
+          const rot = `rotate(${90 - midDeg} ${CX} ${CY})`;
+          // Коридор текста: от края ступицы (+9) до внутреннего обода (-10)
+          const zoneStart = HUB_R + 9;   // 65
+          const zoneEnd = R - 10;        // 224
+          const blockLen = lines.length * lineH;
+          const startR = Math.max(zoneStart, zoneEnd - blockLen);
           return (
-            <g key={'t' + (seg.id ?? i)} transform={`rotate(${90 - midDeg} ${CX} ${CY})`} filter="url(#labelShadow)">
-              {words.map((w, j) => (
-                <text
-                  key={j}
-                  x={CX}
-                  y={CY}
-                  transform={`translate(${startR + j * lineH}, 0)`}
-                  textAnchor="middle"
-                  dominantBaseline="central"
-                  className="wheel-label"
-                  fill={fillText}
-                  fontSize={fs}
-                >
-                  {w}
-                </text>
+            <g key={'t' + (seg.id ?? i)} filter="url(#labelShadow)">
+              {lines.map((w, j) => (
+                <g key={j} transform={rot}>
+                  <text
+                    x={CX}
+                    y={CY}
+                    transform={`translate(${startR + j * lineH}, 0)`}
+                    textAnchor="start"
+                    dominantBaseline="central"
+                    className="wheel-label"
+                    fill={fillText}
+                    fontSize={fs}
+                  >
+                    {w}
+                  </text>
+                </g>
               ))}
             </g>
           );
@@ -285,16 +287,18 @@ function fontSizeFor(lines, segCount) {
  *    поэтому итоговая позиция центра: center + R ≡ 0 (mod 360);
  *  - вращение идёт ПРОТИВ часовой (rotation уменьшается): именно этот сектор
  *    на глазах проходит под стрелку, и он же объявляется победителем.
- * Добавляет 6–8 полных оборотов и случайный сдвиг внутри сектора (±36%).
+ * Добавляет целые обороты РОВНО так, чтобы итог гарантированно был меньше
+ * текущего угла (строго против часовой, без рывка назад при малом остатке).
  */
 export function computeStopAngle(segmentIndex, segCount, currentRotation) {
   const segAngle = 360 / Math.max(segCount, 1);
-  const center = segmentIndex * segAngle + segAngle / 2;
-  const jitter = (Math.random() * 0.72 - 0.36) * segAngle; // ±36% сектора
+  const idx = ((Math.round(segmentIndex) % segCount) + segCount) % segCount; // защита от некорректного индекса
+  const center = idx * segAngle + segAngle / 2;
+  const jitter = (Math.random() * 0.5 - 0.25) * segAngle; // ±25% сектора — всегда внутри сектора
   const targetMod = ((((-center - jitter) % 360) + 360) % 360); // нужная фаза rotation
-  const turns = 6 + Math.floor(Math.random() * 3); // 6–8 оборотов
   const curMod = ((currentRotation % 360) + 360) % 360;
-  // сколько градусов проехать против часовой до целевой фазы
-  const ccw = (((curMod - targetMod) % 360) + 360) % 360;
+  // сколько градусов проехать против часовой до целевой фазы (0 < ccw <= 360)
+  const ccw = (((curMod - targetMod) % 360) + 360) % 360 || 360;
+  const turns = 6 + Math.floor(Math.random() * 3); // 6–8 полных оборотов
   return currentRotation - (turns * 360 + ccw);
 }

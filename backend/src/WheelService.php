@@ -102,12 +102,14 @@ final class WheelService
                 return ['ok' => false, 'error' => 'Эта ссылка уже была использована.', 'code' => 409];
             }
 
-            // Активные призы с остатком > 0, блокируем строки
+            // Активные призы с остатком > 0, блокируем строки.
+            // ПОРЯДОК = как у segments() (sort_order, id): индекс победителя
+            // должен совпадать с индексом сегмента на колесе фронтенда.
             $prizes = $pdo->query(
                 'SELECT id, name, color, image_path, stock, weight
                    FROM prizes
                   WHERE is_active = 1 AND stock > 0
-                  ORDER BY id
+                  ORDER BY sort_order, id
                   FOR UPDATE'
             )->fetchAll();
 
