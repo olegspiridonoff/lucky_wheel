@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
  * Колесо фортуны (SVG) + rAF-анимация в стиле эталона на чистом HTML.
  * props:
  *  - segments: [{id, name, color}]
- *  - targetAngle: целевой итоговый угол поворота колеса (градусы). При его
+ *  - rotation: целевой итоговый угол поворота колеса (градусы). При его
  *    изменении колесо плавно крутится против часовой и ОСТАНАВЛИВАЕТСЯ ровно
  *    на этом угле — что под стрелкой справа в момент остановки, то и выиграло
  *    (выигрыш считывается с визуальной позиции, единый источник истины).
@@ -25,7 +25,7 @@ const DARK_FILL = 'url(#segDark)';
 const GOLD_FILL = 'url(#segGold)';
 const FALLBACK_COLORS = [DARK_FILL, GOLD_FILL];
 
-export default function Wheel({ segments = [], targetAngle = 0, spinning = false, onSpinEnd }) {
+export default function Wheel({ segments = [], rotation = 0, spinning = false, onSpinEnd }) {
   const n = Math.max(segments.length, 1);
   const segAngle = 360 / n;
 
@@ -33,6 +33,9 @@ export default function Wheel({ segments = [], targetAngle = 0, spinning = false
   const pointerElRef = useRef(null);
   const rotationRef = useRef(0);   // реально отрисованный угол (источник истины)
   const rafRef = useRef(0);
+  const endedRef = useRef(true);   // текущая анимация завершена (для onSpinEnd)
+  const onSpinEndRef = useRef(onSpinEnd);
+  onSpinEndRef.current = onSpinEnd;
   const pointerAngleRef = useRef(0); // отклонение стрелки, градусы (пружина)
   const lastTickRef = useRef(null);  // индекс границы сектора последнего щелчка
   const tickFnRef = useRef(null);    // функция звука щелчка
@@ -89,15 +92,18 @@ export default function Wheel({ segments = [], targetAngle = 0, spinning = false
   // очередная ГРАНИЦА сектора под остриём стрелки: если да — стрелка резко
   // отклоняется («цепляется» за край сегмента, как собачка храповика) и затем
   // упруго возвращается пружиной (×0.8 каждый кадр) + щелчок. Колесо финиширует
-  // РОВНО на targetAngle — победитель всегда совпадает с тем, что под стрелкой.
+  // РОВНО на целевом угле — победитель всегда совпадает с тем, что под стрелкой.
   useEffect(() => {
     const svg = svgRef.current;
-    if (!svg || targetAngle === rotationRef.current) return undefined;
+    if (!svg) return undefined;
+    const targetAngle = Number(rotation);
+    if (!Number.isFinite(targetAngle) || targetAngle === rotationRef.current) return undefined;
 
     const startDeg = rotationRef.current;
     const total = targetAngle - startDeg; // < 0 => против часовой
     const duration = Math.abs(total) >= 90 ? SPIN_MS : 700;
     const startTime = performance.now();
+    endedRef.current = false;
 
     // Индекс границы, ближайшей к текущему углу (первый же проход даёт щелчок)
     let lastTick = Math.round(startDeg / segAngle);
@@ -141,14 +147,15 @@ export default function Wheel({ segments = [], targetAngle = 0, spinning = false
         svg.style.transform = `rotate(${targetAngle}deg)`;
         pointerAngleRef.current = 0;
         if (el) el.style.transform = 'translateY(-50%) rotate(0deg)';
-        onSpinEnd?.();
+        endedRef.current = true;
+        onSpinEndRef.current?.();
       }
     };
 
     rafRef.current = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(rafRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetAngle, segAngle]);
+  }, [rotation, segAngle]);
 
   return (
     <div className="wheel-wrap">
@@ -194,7 +201,15 @@ export default function Wheel({ segments = [], targetAngle = 0, spinning = false
         ref={svgRef}
         viewBox={`0 0 ${SIZE} ${SIZE}`}
         className="wheel-svg"
-        style={{ transform: `rotate(${rotationRef.current}deg)` }}
+        /* transform-origin по центру + transform-box: fill-box — надёжный центр
+           вращения для SVG-элемента во всех браузерах (иначе rotate может
+           крутить вокруг левого верхнего угла и визуально «съезжать») */
+        style={{
+          transformOrigin: '50% 50%',
+          transformBox: 'view-box',
+          willChange: 'transform',
+          transform: `rotate(${rotationRef.current}deg)`,
+        }}
       >
         <defs>
           <radialGradient id="segDark" cx="50%" cy="50%" r="100%">
