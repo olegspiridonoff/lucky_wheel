@@ -128,7 +128,9 @@ export async function mockGetStatus(token) {
     base.win = {
       prize_id: prize.id,
       prize_name: prize.name,
+      name: prize.name,
       color: prize.color,
+      image_path: prize.image_path ?? null,
       spun_at: tok.spun_at,
     };
   }

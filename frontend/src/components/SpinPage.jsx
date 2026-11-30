@@ -27,7 +27,13 @@ export default function SpinPage({ token }) {
         // Если токен уже использован — сразу показываем результат без анимации
         if (st.used && st.win) {
           const idx = findIndex(st.win.prize_id, seg.segments);
-          setWin({ name: st.win.prize_name, color: st.win.color, segment_index: idx });
+          setWin({
+            id: st.win.prize_id,
+            name: st.win.prize_name || st.win.name,
+            color: st.win.color,
+            image_path: st.win.image_path ?? null,
+            segment_index: idx,
+          });
           setRotation(snapAngle(idx, seg.segments.length));
           setShowOverlay(true);
         }
@@ -39,12 +45,15 @@ export default function SpinPage({ token }) {
   }, [token]);
 
   const onSpinEnd = useCallback(() => {
-    setSpinning(false);
-    if (pendingWin.current) {
-      setWin(pendingWin.current);
-      setTimeout(() => setShowOverlay(true), 350);
-      pendingWin.current = null;
-    }
+    setSpinning((was) => {
+      if (!was) return was; // уже обработано
+      if (pendingWin.current) {
+        setWin(pendingWin.current);
+        setTimeout(() => setShowOverlay(true), 350);
+        pendingWin.current = null;
+      }
+      return false;
+    });
   }, []);
 
   const spin = async () => {

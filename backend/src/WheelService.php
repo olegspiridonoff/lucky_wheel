@@ -31,7 +31,8 @@ final class WheelService
         $st = $pdo->prepare(
             'SELECT t.id AS token_id, t.token, t.used, t.spun_at, t.expires_at,
                     c.id AS client_id, c.full_name, c.email, c.phone, c.order_no,
-                    p.name AS prize_name, p.color AS prize_color, p.id AS prize_id
+                    p.name AS prize_name, p.color AS prize_color, p.id AS prize_id,
+                    p.image_path AS prize_image
                FROM tokens t
                JOIN clients c ON c.id = t.client_id
           LEFT JOIN prizes p ON p.id = t.prize_id
@@ -54,7 +55,9 @@ final class WheelService
                 'win'    => $row['prize_name'] !== null ? [
                     'prize_id'   => (int)$row['prize_id'],
                     'prize_name' => $row['prize_name'],
+                    'name'       => $row['prize_name'],
                     'color'      => $row['prize_color'],
+                    'image_path' => $row['prize_image'] ?? null,
                     'spun_at'    => $row['spun_at'],
                 ] : null,
             ];
