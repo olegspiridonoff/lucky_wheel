@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 /**
  * Колесо фортуны (SVG).
@@ -26,6 +26,7 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
   const segAngle = 360 / n;
   const calledRef = useRef(false);
   const timerRef = useRef(null);
+  const pointerRef = useRef(null);
 
   const finish = () => {
     if (calledRef.current) return;
@@ -63,6 +64,62 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spinning]);
 
+  // «Отскоки» стрелки-указателя: колесо проходит сектор за сектором, и каждый
+  // переход заставляет стрелку дёргаться. Моменты щелчков рассчитаны из реальной
+  // кривой замедления вращения (cubic-bezier(0.12, 0.72, 0.06, 1)), поэтому
+  // интервалы между отскоками естественно растут к концу кручения.
+  useEffect(() => {
+    if (!spinning) return undefined;
+    const el = pointerRef.current;
+    if (!el) return undefined;
+
+    const n = Math.max(segments.length, 1);
+    const segAngle = 360 / n;
+    const turns = 7; // ~7 оборотов за SPIN_MS (в пределах разброса computeStopAngle)
+    const totalDeg = turns * 360;
+
+    // easing CSS cubic-bezier(x1,y1,x2,y2): по t находим прогресс p
+    const ease = (() => {
+      const [x1, y1, x2, y2] = [0.12, 0.72, 0.06, 1];
+      const bez = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * t ** 2 * (1 - t) + t ** 3;
+      return (t) => {
+        let lo = 0, hi = 1, mid = t;
+        for (let i = 0; i < 24; i++) {
+          mid = (lo + hi) / 2;
+          if (bez(x1, x2, mid) < t) lo = mid; else hi = mid;
+        }
+        return bez(y1, y2, mid);
+      };
+    })();
+
+    const times = [];
+    for (let k = 1; k <= n * turns; k++) {
+      const target = (k * segAngle) / totalDeg; // доля пути, когда пройден k-й сектор
+      if (target >= 0.97) break; // последние «секторы» — уже почти остановка, щелчка нет
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 20; i++) {
+        const m = (lo + hi) / 2;
+        if (ease(m) < target) lo = m; else hi = m;
+      }
+      times.push(((lo + hi) / 2) * SPIN_MS);
+    }
+
+    let last = -Infinity;
+    const ids = times.map((t) =>
+      setTimeout(() => {
+        const now = performance.now();
+        if (now - last < 45) return; // не наслаивать анимацию друг на друга
+        last = now;
+        el.classList.remove('wheel-pointer--hit');
+        // форсируем reflow, чтобы класс-анимация перезапустилась
+        void el.offsetWidth;
+        el.classList.add('wheel-pointer--hit');
+      }, t)
+    );
+
+    return () => ids.forEach(clearTimeout);
+  }, [spinning, segments.length]);
+
   return (
     <div className="wheel-wrap">
       {/* Стационарный корпус с лампочками (не вращается) */}
@@ -79,8 +136,24 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
         ))}
       </div>
 
-      {/* Указатель (звезда-стрелка сверху) */}
-      <div className="wheel-pointer" aria-hidden>★</div>
+      {/* Указатель-стрелка справа: подарочный сектор всегда под ней */}
+      <div className="wheel-pointer" ref={pointerRef} aria-hidden>
+        <svg viewBox="0 0 48 32" className="wheel-pointer-svg">
+          <path
+            d="M46,16 L14,1 A1,1 0 0 0 12.6,2.2 L24.5,16 L12.6,29.8 A1,1 0 0 0 14,31 Z"
+            fill="url(#ptrGrad)"
+            stroke="#8a6410"
+            strokeWidth="1.4"
+          />
+          <defs>
+            <linearGradient id="ptrGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#fff3c4" />
+              <stop offset="55%" stopColor="#f5c542" />
+              <stop offset="100%" stopColor="#d9a520" />
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
 
       <svg
         viewBox={`0 0 ${SIZE} ${SIZE}`}
@@ -120,31 +193,33 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
           return <path key={seg.id ?? i} d={d} fill={fill} stroke="#12142b" strokeWidth="2" />;
         })}
 
-        {/* Тексты вдоль сегментов: от центра к краю, повёрнуты по радиусу */}
+        {/* Тексты вдоль сегментов (от центра к краю): строки идут одна за
+            другой по радиусу, каждая повёрнута на 90° — читается «лёжа»
+            вдоль сектора, как на настоящем колесе фортуны */}
         {paths.map(({ seg, midDeg, i }) => {
           const isGold = i % 2 === 1;
           const words = wrapName(seg.name);
           const fs = fontSizeFor(words, n);
-          const lineH = fs * 1.12;
-          const blockH = (words.length - 1) * lineH;
-          const anchorY = -(R * 0.30 + blockH / 2); // середина блока текста по радиусу
+          const lineH = fs * 1.18;
           const fillText = isGold ? '#241a02' : '#fffbe9';
+          const startR = R * 0.22; // первая строка ближе к центру
           return (
-            <g key={'t' + (seg.id ?? i)} transform={`rotate(${midDeg} ${CX} ${CY})`} filter="url(#labelShadow)">
-              <text
-                x={CX}
-                y={CY + anchorY}
-                textAnchor="middle"
-                className="wheel-label"
-                fill={fillText}
-                fontSize={fs}
-              >
-                {words.map((w, j) => (
-                  <tspan key={j} x={CX} dy={j === 0 ? 0 : lineH}>
-                    {w}
-                  </tspan>
-                ))}
-              </text>
+            <g key={'t' + (seg.id ?? i)} transform={`rotate(${midDeg - 90} ${CX} ${CY})`} filter="url(#labelShadow)">
+              {words.map((w, j) => (
+                <text
+                  key={j}
+                  x={CX}
+                  y={CY}
+                  transform={`translate(${startR + j * lineH}, 0)`}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  className="wheel-label"
+                  fill={fillText}
+                  fontSize={fs}
+                >
+                  {w}
+                </text>
+              ))}
             </g>
           );
         })}
@@ -184,14 +259,14 @@ function fontSizeFor(lines, segCount) {
 
 /**
  * Вычисляет итоговый угол поворота, чтобы сегмент segmentIndex остановился
- * под указателем сверху. Добавляет несколько полных оборотов и небольшой
- * случайный сдвиг внутри сектора (не ближе 12% к границам).
+ * под указателем справа (3 часа). Добавляет несколько полных оборотов и
+ * небольшой случайный сдвиг внутри сектора (не ближе 12% к границам).
  */
 export function computeStopAngle(segmentIndex, segCount, currentRotation) {
   const segAngle = 360 / Math.max(segCount, 1);
   const center = segmentIndex * segAngle + segAngle / 2;
   const jitter = (Math.random() * 0.76 - 0.38) * segAngle; // ±38% сектора
-  const targetMod = ((360 - center - jitter) % 360 + 360) % 360;
+  const targetMod = ((270 - center - jitter) % 360 + 360) % 360;
   const turns = 6 + Math.floor(Math.random() * 3); // 6–8 оборотов
   const base = Math.ceil(currentRotation / 360) * 360;
   return base + turns * 360 + targetMod;

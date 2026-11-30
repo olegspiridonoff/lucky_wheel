@@ -52,12 +52,14 @@ body {
 .big-emoji { font-size: 64px; margin: 10px 0; }
 
 /* ---------- Колесо ---------- */
-.wheel-wrap { position: relative; width: min(92vw, 560px); }
+.wheel-wrap { position: relative; width: min(92vw, 560px); margin-top: 34px; }
 .wheel-svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 12px 40px rgba(108, 92, 231, .35)); }
 
-/* Стационарный корпус с лампочками */
+/* Стационарный корпус с лампочками.
+   inset: -34px по бокам/низу, но сверху отступ +4px — корпус не перекрывает
+   заголовок и не «наезжает» на контент страницы. */
 .wheel-rim {
-  position: absolute; inset: -34px;
+  position: absolute; top: 4px; left: -34px; right: -34px; bottom: -34px;
   border-radius: 50%;
   background: radial-gradient(circle at 50% 40%, #2b2f5e, #171a38 60%, #0c0e20);
   box-shadow:
@@ -79,15 +81,28 @@ body {
 .bulb.blink { animation: bulbBlink .5s steps(2) infinite; }
 @keyframes bulbBlink { 50% { opacity: .2; box-shadow: 0 0 2px rgba(245,197,66,.2); } }
 
+/* Указатель-стрелка СПРАВА (колесо вращается против часовой и сектор,
+   остановившийся под ней, — выигрышный). Не перекрывает ни текст сегментов,
+   ни кнопку: стрелка лежит в «мёртвой зоне» между ободом и краем контейнера. */
 .wheel-pointer {
   position: absolute;
-  top: -30px; left: 50%;
-  transform: translateX(-50%);
+  top: 50%; right: -18px;
+  transform: translateY(-50%);
   z-index: 6;
-  font-size: 44px; line-height: 1;
-  color: var(--gold);
-  text-shadow: 0 0 10px rgba(245, 197, 66, .8), 0 3px 6px rgba(0, 0, 0, .6);
-  filter: drop-shadow(0 2px 3px rgba(0,0,0,.5));
+  width: clamp(34px, 8vw, 46px);
+  line-height: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 0 10px rgba(245, 197, 66, .8)) drop-shadow(0 3px 5px rgba(0, 0, 0, .6));
+}
+.wheel-pointer-svg { width: 100%; height: auto; display: block; }
+/* «Отскок» при переходе колеса от сегмента к сегменту: резкий толчок влево
+   и упругий возврат (стрелка смотрит остриём влево, в центр колеса) */
+.wheel-pointer--hit { animation: pointerHit .13s ease-out; }
+@keyframes pointerHit {
+  0%   { transform: translateY(-50%) translateX(0); }
+  35%  { transform: translateY(-50%) translateX(-9px) rotate(-9deg); }
+  70%  { transform: translateY(-50%) translateX(2px) rotate(3deg); }
+  100% { transform: translateY(-50%) translateX(0) rotate(0deg); }
 }
 
 .wheel-label {
@@ -101,7 +116,8 @@ body {
 .wheel-logo-sub { fill: var(--mut); font-size: 10px; }
 
 /* ---------- Кнопка ---------- */
-.controls { margin-top: 26px; text-align: center; }
+/* Отступ увеличен: нижний край корпуса с лампочками не должен перекрывать кнопку */
+.controls { margin-top: 56px; text-align: center; }
 .btn {
   font-family: 'Russo One', sans-serif;
   font-size: 20px;

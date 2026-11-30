@@ -138,11 +138,12 @@ function findIndex(prizeId, segs = []) {
   return i >= 0 ? i : 0;
 }
 
-/** Мгновенная установка угла на сегмент (без анимации) для повторного визита */
+/** Мгновенная установка угла на сегмент (без анимации) для повторного визита.
+ *  Указатель находится справа (3 часа = 270° от верха по часовой стрелке). */
 function snapAngle(index, count) {
   const segAngle = 360 / Math.max(count, 1);
   const center = index * segAngle + segAngle / 2;
-  return ((360 - center) % 360 + 360) % 360;
+  return ((270 - center) % 360 + 360) % 360;
 }
 
 function Screen({ title, emoji, children, spinner }) {
