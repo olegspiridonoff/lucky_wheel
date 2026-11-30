@@ -190,3 +190,32 @@ body {
   .wheel-label { font-size: 21px; }
   .win-card { padding: 30px 20px 24px; }
 }
+
+/* ---------- Баннер режима тестирования (без бэкенда) ---------- */
+.mock-banner {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 14px;
+  background: linear-gradient(90deg, rgba(255, 196, 0, 0.15), rgba(255, 196, 0, 0.05));
+  border-bottom: 1px dashed rgba(255, 196, 0, 0.6);
+  color: #ffd75e;
+  font-size: 13px;
+  backdrop-filter: blur(6px);
+}
+.mock-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.mock-links a {
+  color: #fff;
+  text-decoration: underline dotted;
+  opacity: 0.9;
+}
+.mock-links a:hover { opacity: 1; }
+.mock-links .mock-reset { color: #ff9d9d; }
