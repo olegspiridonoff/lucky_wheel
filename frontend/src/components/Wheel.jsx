@@ -13,6 +13,7 @@ const SIZE = 560;
 const CX = SIZE / 2;
 const CY = SIZE / 2;
 const R = 234;            // радиус игровой зоны сегментов
+const HUB_R = 56;         // радиус центральной ступицы с логотипом (текст не должен его касаться)
 const DECOR_R = 258;      // радиус декоративного обода с лампочками
 const SPIN_MS = 5200;
 
@@ -35,12 +36,13 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
     onSpinEnd?.();
   };
 
-  // Сегмент i занимает сектор [i*segAngle, (i+1)*segAngle] от верхнего
-  // указателя (12 часов) по часовой стрелке.
+  // Сегмент i занимает сектор [i*segAngle, (i+1)*segAngle] в углах SVG
+  // (cos/sin при y-оси вниз дают отсчёт ПО часовой от направления на 3 часа).
+  // Указатель стоит справа (0°), поэтому в покое под ним — сектор i=0.
   const paths = useMemo(() => {
     return segments.map((s, i) => {
-      const a0 = ((i * segAngle - 90) * Math.PI) / 180;
-      const a1 = (((i + 1) * segAngle - 90) * Math.PI) / 180;
+      const a0 = (i * segAngle * Math.PI) / 180;
+      const a1 = ((i + 1) * segAngle * Math.PI) / 180;
       const x0 = CX + R * Math.cos(a0), y0 = CY + R * Math.sin(a0);
       const x1 = CX + R * Math.cos(a1), y1 = CY + R * Math.sin(a1);
       const large = segAngle > 180 ? 1 : 0;
@@ -136,15 +138,9 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
         ))}
       </div>
 
-      {/* Указатель-стрелка справа: подарочный сектор всегда под ней */}
+      {/* Указатель-стрелка справа, остриём к колесу (влево) */}
       <div className="wheel-pointer" ref={pointerRef} aria-hidden>
-        <svg viewBox="0 0 48 32" className="wheel-pointer-svg">
-          <path
-            d="M46,16 L14,1 A1,1 0 0 0 12.6,2.2 L24.5,16 L12.6,29.8 A1,1 0 0 0 14,31 Z"
-            fill="url(#ptrGrad)"
-            stroke="#8a6410"
-            strokeWidth="1.4"
-          />
+        <svg viewBox="-4 -4 56 40" className="wheel-pointer-svg">
           <defs>
             <linearGradient id="ptrGrad" x1="0" y1="0" x2="1" y2="0">
               <stop offset="0%" stopColor="#fff3c4" />
@@ -152,6 +148,15 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
               <stop offset="100%" stopColor="#d9a520" />
             </linearGradient>
           </defs>
+          {/* Форма рисуется симметричной относительно горизонтали, поэтому
+              отскок = translateX без искажений. Остриё слева (x≈2), хвост справа. */}
+          <path
+            d="M2,16 L26,3 Q28,1.5 30,3 L46,3 Q50,3 50,7 L50,25 Q50,29 46,29 L30,29 Q28,30.5 26,29 Z"
+            fill="url(#ptrGrad)"
+            stroke="#8a6410"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
         </svg>
       </div>
 
@@ -160,6 +165,8 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
         className="wheel-svg"
         style={{
           transform: `rotate(${rotation}deg)`,
+          // Направление вращения берём из знака целевого угла (data-dir на указателе):
+          // колесо крутится ПРОТИВ часовой, сектор под стрелкой и есть выигрышный
           transition: spinning ? `transform ${SPIN_MS}ms cubic-bezier(0.12, 0.72, 0.06, 1)` : 'none',
         }}
         onTransitionEnd={(e) => {
@@ -193,18 +200,28 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
           return <path key={seg.id ?? i} d={d} fill={fill} stroke="#12142b" strokeWidth="2" />;
         })}
 
-        {/* Тексты вдоль сегментов (от центра к краю): строки идут одна за
-            другой по радиусу, каждая повёрнута на 90° — читается «лёжа»
-            вдоль сектора, как на настоящем колесе фортуны */}
+        {/* Тексты вдоль сегментов (от ступицы к краю): блок строк центрируется
+            в свободной зоне между ступицей и ободом — на логотип не заезжает,
+            строки не накладываются друг на друга (высота блока учитывается) */}
         {paths.map(({ seg, midDeg, i }) => {
           const isGold = i % 2 === 1;
           const words = wrapName(seg.name);
           const fs = fontSizeFor(words, n);
-          const lineH = fs * 1.18;
+          const lineH = fs * 1.35;
           const fillText = isGold ? '#241a02' : '#fffbe9';
-          const startR = R * 0.22; // первая строка ближе к центру
+          // Зона размещения текста: от края ступицы (+7) до внутреннего обода (-8)
+          const zoneStart = HUB_R + 7;   // 63
+          const zoneEnd = R - 8;         // 226
+          const blockH = (words.length - 1) * lineH; // расстояние между первой и последней строкой
+          // Центр блока строк по радиусу; при длинных блоках сдвигаем так,
+          // чтобы весь блок гарантированно лежал в [zoneStart, zoneEnd]
+          let blockCenter = (zoneStart + zoneEnd) / 2;
+          const halfSpan = blockH / 2 + fs * 0.62; // + половина высоты глифа строки
+          if (blockCenter - halfSpan < zoneStart) blockCenter = zoneStart + halfSpan;
+          if (blockCenter + halfSpan > zoneEnd) blockCenter = zoneEnd - halfSpan;
+          const startR = blockCenter - blockH / 2;
           return (
-            <g key={'t' + (seg.id ?? i)} transform={`rotate(${midDeg - 90} ${CX} ${CY})`} filter="url(#labelShadow)">
+            <g key={'t' + (seg.id ?? i)} transform={`rotate(${90 - midDeg} ${CX} ${CY})`} filter="url(#labelShadow)">
               {words.map((w, j) => (
                 <text
                   key={j}
@@ -259,15 +276,25 @@ function fontSizeFor(lines, segCount) {
 
 /**
  * Вычисляет итоговый угол поворота, чтобы сегмент segmentIndex остановился
- * под указателем справа (3 часа). Добавляет несколько полных оборотов и
- * небольшой случайный сдвиг внутри сектора (не ближе 12% к границам).
+ * точно под указателем СПРАВА (3 часа).
+ *
+ * Математика (важно для соответствия «выигрыш = сектор под стрелкой»):
+ *  - в SVG-координатах (y вниз) cos/sin дают углы ПО ЧАСОВОЙ от направления
+ *    на 3 часа: сегмент i занимает дугу [i*segAngle, (i+1)*segAngle];
+ *  - CSS transform rotate(R) — тот же смысл (положительный = по часовой),
+ *    поэтому итоговая позиция центра: center + R ≡ 0 (mod 360);
+ *  - вращение идёт ПРОТИВ часовой (rotation уменьшается): именно этот сектор
+ *    на глазах проходит под стрелку, и он же объявляется победителем.
+ * Добавляет 6–8 полных оборотов и случайный сдвиг внутри сектора (±36%).
  */
 export function computeStopAngle(segmentIndex, segCount, currentRotation) {
   const segAngle = 360 / Math.max(segCount, 1);
   const center = segmentIndex * segAngle + segAngle / 2;
-  const jitter = (Math.random() * 0.76 - 0.38) * segAngle; // ±38% сектора
-  const targetMod = ((270 - center - jitter) % 360 + 360) % 360;
+  const jitter = (Math.random() * 0.72 - 0.36) * segAngle; // ±36% сектора
+  const targetMod = ((((-center - jitter) % 360) + 360) % 360); // нужная фаза rotation
   const turns = 6 + Math.floor(Math.random() * 3); // 6–8 оборотов
-  const base = Math.ceil(currentRotation / 360) * 360;
-  return base + turns * 360 + targetMod;
+  const curMod = ((currentRotation % 360) + 360) % 360;
+  // сколько градусов проехать против часовой до целевой фазы
+  const ccw = (((curMod - targetMod) % 360) + 360) % 360;
+  return currentRotation - (turns * 360 + ccw);
 }

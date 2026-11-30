@@ -139,11 +139,12 @@ function findIndex(prizeId, segs = []) {
 }
 
 /** Мгновенная установка угла на сегмент (без анимации) для повторного визита.
- *  Указатель находится справа (3 часа = 270° от верха по часовой стрелке). */
+ *  Указатель справа; в SVG сектор i занимает дугу [i*seg, (i+1)*seg] по часовой
+ *  от 3ч, CSS rotate(R) — тоже по часовой: под стрелкой R = -(центр сектора). */
 function snapAngle(index, count) {
   const segAngle = 360 / Math.max(count, 1);
   const center = index * segAngle + segAngle / 2;
-  return ((270 - center) % 360 + 360) % 360;
+  return -center;
 }
 
 function Screen({ title, emoji, children, spinner }) {

@@ -52,14 +52,19 @@ body {
 .big-emoji { font-size: 64px; margin: 10px 0; }
 
 /* ---------- Колесо ---------- */
-.wheel-wrap { position: relative; width: min(92vw, 560px); margin-top: 34px; }
+/* Колесо с корпусом целиком лежит внутри квадрата .wheel-wrap (viewBox 1:1),
+   поэтому сверху и снизу достаточно небольших отступов — ничего не перекрывается. */
+.wheel-wrap { position: relative; width: min(92vw, 560px); margin-top: 14px; }
 .wheel-svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 12px 40px rgba(108, 92, 231, .35)); }
 
-/* Стационарный корпус с лампочками.
-   inset: -34px по бокам/низу, но сверху отступ +4px — корпус не перекрывает
-   заголовок и не «наезжает» на контент страницы. */
+/* Стационарный корпус с лампочками — КОНЦЕНТРИЧНЫЙ колесу.
+   1:1 с SVG (viewBox 560): игровая зона R=234, обод ~248, лампочки на ~270
+   от центра. Соотношение сторон 1:1 + border-radius 50% => идеальный круг,
+   центр совпадает с центром .wheel-svg. */
 .wheel-rim {
-  position: absolute; top: 4px; left: -34px; right: -34px; bottom: -34px;
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  margin: calc(min(92vw, 560px) * 0.0214); /* ≈12px: внешний край корпуса = 280/268 */
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   background: radial-gradient(circle at 50% 40%, #2b2f5e, #171a38 60%, #0c0e20);
   box-shadow:
@@ -81,28 +86,30 @@ body {
 .bulb.blink { animation: bulbBlink .5s steps(2) infinite; }
 @keyframes bulbBlink { 50% { opacity: .2; box-shadow: 0 0 2px rgba(245,197,66,.2); } }
 
-/* Указатель-стрелка СПРАВА (колесо вращается против часовой и сектор,
-   остановившийся под ней, — выигрышный). Не перекрывает ни текст сегментов,
-   ни кнопку: стрелка лежит в «мёртвой зоне» между ободом и краем контейнера. */
+/* Указатель-стрелка СПРАВА, остриём к колесу (колесо вращается против часовой —
+   стрелка «отбивает» секторы навстречу ходу). Крупная, вписана в кольцо корпуса:
+   остриё на 252px от центра (чуть за золотой обод игровой зоны 241px), хвост —
+   под внешним краем корпуса. Не перекрывает ни текст сегментов, ни кнопку. */
 .wheel-pointer {
   position: absolute;
-  top: 50%; right: -18px;
+  top: 50%; right: calc(min(92vw, 560px) * 0.025); /* ≈14px: остриё у самого обода */
   transform: translateY(-50%);
   z-index: 6;
-  width: clamp(34px, 8vw, 46px);
+  width: clamp(48px, 11vw, 66px);
   line-height: 0;
   pointer-events: none;
-  filter: drop-shadow(0 0 10px rgba(245, 197, 66, .8)) drop-shadow(0 3px 5px rgba(0, 0, 0, .6));
+  filter: drop-shadow(0 0 12px rgba(245, 197, 66, .85)) drop-shadow(0 3px 6px rgba(0, 0, 0, .6));
 }
 .wheel-pointer-svg { width: 100%; height: auto; display: block; }
 /* «Отскок» при переходе колеса от сегмента к сегменту: резкий толчок влево
-   и упругий возврат (стрелка смотрит остриём влево, в центр колеса) */
-.wheel-pointer--hit { animation: pointerHit .13s ease-out; }
+   (к центру колеса) и упругий возврат. Форма симметрична, поэтому translateX
+   без rotate не искажает её. */
+.wheel-pointer--hit { animation: pointerHit .14s ease-out; }
 @keyframes pointerHit {
   0%   { transform: translateY(-50%) translateX(0); }
-  35%  { transform: translateY(-50%) translateX(-9px) rotate(-9deg); }
-  70%  { transform: translateY(-50%) translateX(2px) rotate(3deg); }
-  100% { transform: translateY(-50%) translateX(0) rotate(0deg); }
+  35%  { transform: translateY(-50%) translateX(-11px); }
+  70%  { transform: translateY(-50%) translateX(3px); }
+  100% { transform: translateY(-50%) translateX(0); }
 }
 
 .wheel-label {
