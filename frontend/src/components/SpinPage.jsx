@@ -9,7 +9,7 @@ import { api } from '../api/client.js';
 export default function SpinPage({ token }) {
   const [segments, setSegments] = useState([]);
   const [status, setStatus] = useState(null); // null=загрузка
-  const [rotation, setRotation] = useState(0);
+  const [rotation, setRotation] = useState(0); // целевой угол; Wheel финиширует ровно на нём
   const [spinning, setSpinning] = useState(false);
   const [win, setWin] = useState(null);        // {name,color,segment_index}
   const [showOverlay, setShowOverlay] = useState(false);
@@ -69,8 +69,11 @@ export default function SpinPage({ token }) {
       // что под стрелкой» (напр. колесо встало на Рюкзак, а призван Худи).
       const idx = findIndex(w.prize_id, segments);
       pendingWin.current = { ...w, segment_index: idx };
-      // Дождаться следующего кадра, чтобы transition стартовал корректно
+      // Дождаться следующего кадра, чтобы анимация стартовала корректно
       requestAnimationFrame(() => {
+        // Единый источник истины: колесо ОСТАНОВИТСЯ ровно на этом угле
+        // (rAF-анимация в Wheel), а формула гарантирует — под стрелкой
+        // окажется именно idx-й сектор. Значит выигрыш = то, что видно.
         setRotation((cur) => computeStopAngle(idx, segments.length, cur));
       });
       setStatus((s) => ({ ...s, used: true }));

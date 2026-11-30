@@ -133,7 +133,7 @@ ON DUPLICATE KEY UPDATE username = VALUES(username);
 -- ------------------------------------------------------------
 INSERT INTO prizes (name, color, stock, initial_stock, sort_order) VALUES
   ('Банный халат',                    '#E74C3C', 2, 2, 1),
-  ('Банное полотенце',         '#E67E22', 5, 5, 2),
+  ('Полотенце',         '#E67E22', 5, 5, 2),
   ('Термос',                          '#F1C40F', 5, 5, 3),
   ('Рюкзак',                          '#2ECC71', 3, 3, 4),
   ('Термокружка',                     '#1ABC9C', 8, 8, 5),

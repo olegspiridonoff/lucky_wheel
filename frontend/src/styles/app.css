@@ -54,7 +54,7 @@ body {
 /* ---------- Колесо ---------- */
 /* Колесо с корпусом целиком лежит внутри квадрата .wheel-wrap (viewBox 1:1),
    поэтому сверху и снизу достаточно небольших отступов — ничего не перекрывается. */
-.wheel-wrap { position: relative; width: min(92vw, 560px); margin-top: 14px; }
+.wheel-wrap { position: relative; width: min(92vw, 560px); aspect-ratio: 1 / 1; margin-top: 14px; }
 .wheel-svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 12px 40px rgba(108, 92, 231, .35)); }
 
 /* Стационарный корпус с лампочками — КОНЦЕНТРИЧНЫЙ колесу.
@@ -86,31 +86,23 @@ body {
 .bulb.blink { animation: bulbBlink .5s steps(2) infinite; }
 @keyframes bulbBlink { 50% { opacity: .2; box-shadow: 0 0 2px rgba(245,197,66,.2); } }
 
-/* Указатель-стрелка СПРАВА, остриём к колесу (колесо вращается против часовой —
-   стрелка «отбивает» секторы навстречу ходу). Крупная, вписана в кольцо корпуса:
-   остриё на 252px от центра (чуть за золотой обод игровой зоны 241px), хвост —
-   под внешним краем корпуса. Не перекрывает ни текст сегментов, ни кнопку. */
+/* Указатель-стрелка СПРАВА, остриём к колесу (влево). Крупная, вписана в
+   кольцо корпуса: остриё у самого игрового обода, хвост под внешним краем.
+   Ось покачивания — у острия (левый край): при проходе границы сектора стрелка
+   отклоняется вверх («цепляется» за штырёк) и упруго возвращается — см. rAF-
+   пружину в Wheel.jsx (transform задаётся из JS, поэтому transition здесь нет). */
 .wheel-pointer {
   position: absolute;
   top: 50%; right: calc(min(92vw, 560px) * 0.025); /* ≈14px: остриё у самого обода */
   transform: translateY(-50%);
+  transform-origin: 2% 50%; /* ось у острия */
   z-index: 6;
-  width: clamp(48px, 11vw, 66px);
+  width: clamp(52px, 12vw, 72px);
   line-height: 0;
   pointer-events: none;
   filter: drop-shadow(0 0 12px rgba(245, 197, 66, .85)) drop-shadow(0 3px 6px rgba(0, 0, 0, .6));
 }
 .wheel-pointer-svg { width: 100%; height: auto; display: block; }
-/* «Отскок» при переходе колеса от сегмента к сегменту: резкий толчок влево
-   (к центру колеса) и упругий возврат. Форма симметрична, поэтому translateX
-   без rotate не искажает её. */
-.wheel-pointer--hit { animation: pointerHit .14s ease-out; }
-@keyframes pointerHit {
-  0%   { transform: translateY(-50%) translateX(0); }
-  35%  { transform: translateY(-50%) translateX(-11px); }
-  70%  { transform: translateY(-50%) translateX(3px); }
-  100% { transform: translateY(-50%) translateX(0); }
-}
 
 .wheel-label {
   font-family: 'Manrope', system-ui, sans-serif;
