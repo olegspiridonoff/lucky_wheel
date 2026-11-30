@@ -96,7 +96,7 @@ body {
   position: absolute;
   top: 50%; right: calc(min(92vw, 560px) * 0.025); /* ≈14px: остриё у самого обода */
   transform: translateY(-50%);
-  transform-origin: calc(100% - 4px) 50%; /* ось у основания, рядом с кончиком */
+  transform-origin: calc(100% - 4px) 50%; /* ось у ОСНОВАНИЯ (правый край) — отклоняется кончик */
   z-index: 6;
   width: clamp(52px, 12vw, 72px);
   line-height: 0;
