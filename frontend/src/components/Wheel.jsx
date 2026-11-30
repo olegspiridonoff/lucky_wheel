@@ -133,8 +133,9 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
       if (tickIdx !== lastTick) {
         lastTick = tickIdx;
         if (progress < 1) {
-          // Колесо идёт по часовой — правый край движется ВНИЗ,
-          // кончик стрелки отгибается вниз вокруг оси у острия
+          // Ось покачивания — у ОСНОВАНИЯ стрелки (правый край, как в эталоне),
+          // поэтому отклоняется именно КОНЧИК. Колесо идёт по часовой — правый
+          // край движется ВНИЗ, штырёк толкает кончик вниз: rotate(+24°).
           pointerAngleRef.current = 24;
           tickFnRef.current?.();
         }
@@ -182,10 +183,11 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
       </div>
 
       {/* Указатель-стрелка СПРАВА, остриём к колесу (влево). Ось покачивания —
-          у острия, поэтому отклонение выглядит как живой язычок, цепляющийся
-          за штырьки на границах секторов. */}
+          у ОСНОВАНИЯ (правый край, как в эталонном HTML), поэтому при проходе
+          границы сектора отклоняется именно КОНЧИК стрелки («цепляется» за
+          штырьки на границах секторов) и упруго возвращается пружиной. */}
       <div className="wheel-pointer" ref={pointerElRef} aria-hidden>
-        <svg viewBox="-4 -4 64 48" className="wheel-pointer-svg">
+        <svg viewBox="-6 -6 68 52" className="wheel-pointer-svg">
           <defs>
             <linearGradient id="ptrGrad" x1="0" y1="0" x2="1" y2="0">
               <stop offset="0%" stopColor="#fff3c4" />
@@ -193,8 +195,8 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
               <stop offset="100%" stopColor="#d9a520" />
             </linearGradient>
           </defs>
-          {/* Треугольник-язычок: остриё слева (смотрит на центр колеса),
-              скруглённое основание справа */}
+          {/* Треугольник-язычок: кончик слева (смотрит на центр колеса),
+              скруглённое основание справа (там же ось покачивания) */}
           <path
             d="M0,20 L48,3 Q56,1 56,10 L56,30 Q56,39 48,37 Z"
             fill="url(#ptrGrad)"
