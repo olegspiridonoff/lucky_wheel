@@ -141,7 +141,11 @@ export async function mockGetStatus(token) {
   return base;
 }
 
-export async function mockSpin(token) {
+/**
+ * Тестовый режим: forcePrize — id приза, который ОБЯЗАТЕЛЬНО должен выпасть
+ * (используется ссылками вида /#/spin/<token>?prize=<id> в баннере теста).
+ */
+export async function mockSpin(token, forcePrize = null) {
   await netDelay(400);
   const db = loadDb();
   const tok = db.tokens.find((t) => t.token.toLowerCase() === String(token).toLowerCase());
@@ -154,13 +158,21 @@ export async function mockSpin(token) {
   const available = db.prizes.filter((p) => p.stock > 0);
   if (!available.length) throw httpError('Призы закончились. Свяжитесь с менеджером.', 503, 'no_prizes');
 
-  // Взвешенный случайный выбор пропорционально остатку (как pickWeighted в PHP)
-  const total = available.reduce((s, p) => s + p.stock, 0);
-  let r = Math.random() * total;
-  let winner = available[available.length - 1];
-  for (const p of available) {
-    r -= p.stock;
-    if (r <= 0) { winner = p; break; }
+  let winner = null;
+  if (forcePrize != null && forcePrize !== '') {
+    // Принудительный выбор конкретного приза (для тестирования каждого сектора)
+    winner = db.prizes.find((p) => p.id === Number(forcePrize));
+    if (!winner) throw httpError(`Приз с id=${forcePrize} не найден.`, 404, 'bad_prize');
+    if (winner.stock <= 0) throw httpError(`Приз «${winner.name}» закончился (stock=0).`, 409, 'no_stock');
+  } else {
+    // Взвешенный случайный выбор пропорционально остатку (как pickWeighted в PHP)
+    const total = available.reduce((s, p) => s + p.stock, 0);
+    let r = Math.random() * total;
+    winner = available[available.length - 1];
+    for (const p of available) {
+      r -= p.stock;
+      if (r <= 0) break;
+    }
   }
 
   winner.stock -= 1;
@@ -207,4 +219,40 @@ export function mockCreateToken(name = 'Новый тестовый клиент
   });
   saveDb(db);
   return token;
+}
+
+/**
+ * Тестовые токены по числу призов (создаются один раз и переживают сброс
+ * до тех пор, пока база не пересоздана). Нужны для ссылок «гарантированно
+ * выиграть приз X»: каждый токен одноразовый, поэтому на каждый сектор — свой.
+ */
+export function mockPrizeTokens() {
+  const db = loadDb();
+  const tokens = [];
+  for (const p of db.prizes) {
+    let t = db.tokens.find((x) => x.note === `prize-test:${p.id}` && !x.used);
+    if (!t) {
+      const cid = db.clients.length + 1;
+      db.clients.push({
+        id: cid,
+        full_name: `Тест приза «${p.name}»`,
+        email: `prize${p.id}@example.com`,
+        phone: '',
+        order_no: `PRZ-${p.id}`,
+      });
+      t = {
+        token: hex32(),
+        client_id: cid,
+        used: 0,
+        prize_id: null,
+        spun_at: null,
+        expires_at: new Date(Date.now() + 30 * 864e5).toISOString(),
+        note: `prize-test:${p.id}`,
+      };
+      db.tokens.push(t);
+    }
+    tokens.push({ token: t.token, prizeId: p.id, name: p.name, color: p.color });
+  }
+  saveDb(db);
+  return tokens;
 }

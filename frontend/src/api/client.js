@@ -50,13 +50,28 @@ async function request(path, options = {}) {
   return data;
 }
 
+/**
+ * Тестовый параметр ?prize=<id> из URL страницы (работает и в hash-роутере:
+ * /#/spin/<token>?prize=3). Только для мок-режима: позволяет ссылками
+ * гарантированно «выпасть» на каждый конкретный сектор колеса.
+ */
+export function getForcedPrize() {
+  try {
+    // query до решётки (?mock=1&...) или после неё (#/spin/tok?prize=3)
+    const m = window.location.href.match(/[?&]prize=(\d+)/i);
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
 const MOCK = isMockMode();
 
 export const api = MOCK
   ? {
       getSegments: () => mockGetSegments(),
       getStatus: (token) => mockGetStatus(token),
-      spin: (token) => mockSpin(token),
+      spin: (token) => mockSpin(token, getForcedPrize()),
     }
   : {
       /** Сегменты колеса (названия/цвета призов) */

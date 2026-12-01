@@ -259,3 +259,18 @@ body {
 }
 .mock-links a:hover { opacity: 1; }
 .mock-links .mock-reset { color: #ff9d9d; }
+/* Ссылки «гарантированный приз» — второй рядом баннера */
+.mock-prize-links {
+  width: 100%;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 196, 0, 0.35);
+}
+.mock-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 4px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  vertical-align: baseline;
+}
