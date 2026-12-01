@@ -9,28 +9,29 @@
 1. **По id приза из базы** (рекомендуется, не зависит от переименований):
    `prize-<ID>.png`  (поддерживаются .png / .webp / .jpg / .jpeg / .svg)
 
-2. **По названию приза (транслит, через дефис)**: `<slug>.png`, например
-   «Банный халат» → `bannyj-halat.png`.
+2. **По названию приза (транслит, через дефис)**: `<slug>.png`. Slug считается
+   тем же алгоритмом `slugify()` (frontend/src/lib/prizeImage.js), что использует
+   сайт, поэтому имена ниже гарантированно совпадают с поиском.
 
 Порядок поиска: `image_path` из БД → `prize-<id>.*` → `<slug>.*`. Если картинка
 не найдена — показывается фирменная SVG-иконка приза.
 
 ## Список файлов для стандартного набора призов (id соответствуют sql/schema.sql)
 
-| ID | Приз                              | Файл                                  | Альтернатива (slug)                          |
-|----|-----------------------------------|---------------------------------------|----------------------------------------------|
-| 1  | Банный халат                      | prize-1.png                           | bannyj-halat.png                             |
-| 2  | Большое банное полотенце           | prize-2.png                           | bolshoe-bannoe-polotence.png                 |
-| 3  | Термос                            | prize-3.png                           | termos.png                                   |
-| 4  | Рюкзак                            | prize-4.png                           | ryukzak.png                                  |
-| 5  | Термокружка                       | prize-5.png                           | termokrushka.png                             |
-| 6  | Безрукавка                        | prize-6.png                           | bezrukavka.png                               |
-| 7  | Шоппер                            | prize-7.png                           | shopper.png                                  |
-| 8  | Панно                             | prize-8.png                           | pano.png                                     |
-| 9  | Ящик шампанского (4 бутылки)      | prize-9.png                           | yashik-shampanskogo-4-butylki.png            |
-| 10 | Бутылочница (в форме АК-47)       | prize-10.png                          | butylochnica-v-forme-ak-47.png               |
-| 11 | Скидка 10% на следующий заказ     | prize-11.png                          | skidka-10-na-sleduyushchij-zakaz.png         |
-| 12 | Худи                              | prize-12.png                          | hudi.png                                     |
+| ID | Приз          | Файл (рекомендуется) | Альтернатива (slug)      |
+|----|---------------|----------------------|--------------------------|
+| 1  | Банный халат  | prize-1.png          | bannyy-khalat.png        |
+| 2  | Полотенце     | prize-2.png          | polotentse.png           |
+| 3  | Термос        | prize-3.png          | termos.png               |
+| 4  | Рюкзак        | prize-4.png          | ryukzak.png              |
+| 5  | Термокружка   | prize-5.png          | termokruzhka.png         |
+| 6  | Безрукавка    | prize-6.png          | bezrukavka.png           |
+| 7  | Шоппер        | prize-7.png          | shopper.png              |
+| 8  | Панно         | prize-8.png          | panno.png              |
+| 9  | Шампанское    | prize-9.png          | shampanskoe.png          |
+| 10 | Бутылочница   | prize-10.png         | butylochnitsa.png        |
+| 11 | Скидка 10%    | prize-11.png         | skidka-10.png            |
+| 12 | Худи          | prize-12.png         | khudi.png                |
 
 Рекомендации: квадратные изображения ≥ 600×600 px, фон однотонный или прозрачный
 (PNG/WebP), размер до ~500 КБ.
