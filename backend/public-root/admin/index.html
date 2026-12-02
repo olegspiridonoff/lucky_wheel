@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Администрирование — Колесо фортуны KRZMI</title>
+<style>
+:root{--bg:#0f1220;--panel:#181c30;--panel2:#1f2440;--acc:#6C5CE7;--ok:#2ecc71;--warn:#e67e22;--err:#e74c3c;--txt:#e8eaf6;--mut:#8b90b0}
+*{box-sizing:border-box}body{margin:0;font-family:'Segoe UI',system-ui,Arial,sans-serif;background:var(--bg);color:var(--txt)}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:0 0 12px;color:var(--acc)}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;background:var(--panel);border-bottom:1px solid #2a2f52}
+.logo{font-weight:800;letter-spacing:2px}.logo span{color:var(--acc)}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav button{background:none;border:1px solid transparent;color:var(--mut);padding:8px 14px;border-radius:8px;cursor:pointer;font-size:14px}
+nav button.active{background:var(--acc);color:#fff}
+main{padding:22px;max-width:1200px;margin:0 auto}
+.card{background:var(--panel);border:1px solid #2a2f52;border-radius:12px;padding:18px;margin-bottom:18px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #262b4d}
+th{color:var(--mut);font-weight:600;font-size:12px;text-transform:uppercase}
+input,select,textarea{background:var(--panel2);border:1px solid #343b6b;color:var(--txt);border-radius:8px;padding:8px 10px;font-size:14px}
+input:focus{outline:1px solid var(--acc)}
+button.btn{background:var(--acc);color:#fff;border:none;border-radius:8px;padding:9px 16px;cursor:pointer;font-size:14px}
+button.btn.sec{background:#3a4070}button.btn.danger{background:var(--err)}button.btn.small{padding:4px 10px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+label{display:block;font-size:12px;color:var(--mut);margin:8px 0 4px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px}
+.badge.g{background:rgba(46,204,113,.15);color:var(--ok)}.badge.r{background:rgba(231,76,60,.15);color:var(--err)}.badge.y{background:rgba(241,196,15,.15);color:#f1c40f}
+.stat{background:var(--panel2);border-radius:10px;padding:14px;text-align:center}
+.stat b{display:block;font-size:26px;color:var(--acc)}
+.stat span{font-size:12px;color:var(--mut)}
+.msg{padding:10px 14px;border-radius:8px;margin:10px 0;font-size:14px;display:none}
+.msg.err{display:block;background:rgba(231,76,60,.15);color:#ff8a80}
+.msg.ok{display:block;background:rgba(46,204,113,.15);color:var(--ok)}
+.linkbox{background:var(--panel2);border:1px dashed var(--acc);border-radius:8px;padding:10px;word-break:break-all;font-family:monospace;font-size:13px}
+#loginPage{max-width:380px;margin:10vh auto}
+#loginPage input{width:100%}
+.hidden{display:none!important}
+.swatch{width:26px;height:26px;border-radius:6px;border:1px solid #444;display:inline-block;vertical-align:middle}
+.stock-in{width:70px}
+@media(max-width:700px){table{font-size:12px}th,td{padding:5px}}
+</style>
+</head>
+<body>
+
+<!-- ================= LOGIN ================= -->
+<div id="loginPage">
+  <div class="card">
+    <h1 style="text-align:center;margin-bottom:16px">⚙️ KRZMI <span style="color:var(--acc)">Admin</span></h1>
+    <label>Логин</label><input id="lUser" value="admin">
+    <label>Пароль</label><input id="lPass" type="password">
+    <div id="loginMsg" class="msg"></div>
+    <button class="btn" style="width:100%;margin-top:14px" onclick="doLogin()">Войти</button>
+    <p style="color:var(--mut);font-size:12px;margin-top:12px">По умолчанию: admin / admin123 (смените пароль в БД)</p>
+  </div>
+</div>
+
+<!-- ================= APP ================= -->
+<div id="app" class="hidden">
+<header>
+  <div class="logo">KRZMI<span>•</span>КОЛЕСО — Админ</div>
+  <nav>
+    <button data-tab="dash" class="active">Сводка</button>
+    <button data-tab="prizes">Призы</button>
+    <button data-tab="clients">Клиенты и ссылки</button>
+    <button data-tab="wins">Выигрыши</button>
+    <button data-tab="settings">Настройки</button>
+    <button onclick="doLogout()">Выйти</button>
+  </nav>
+</header>
+<main>
+<div id="globalMsg" class="msg"></div>
+
+<!-- ===== DASH ===== -->
+<section id="tab-dash">
+  <div class="card"><h2>Сводка</h2><div class="grid" id="statsGrid"></div></div>
+</section>
+
+<!-- ===== PRIZES ===== -->
+<section id="tab-prizes" class="hidden">
+  <div class="card">
+    <h2>Призы (сегменты колеса)</h2>
+    <p style="color:var(--mut);font-size:13px">Вероятность выпадения приза пропорциональна его остатку (stock). При stock = 0 приз не может выпасть, но остаётся видимым на колесе. Вес — дополнительный множитель вероятности.</p>
+    <table>
+      <thead><tr><th>#</th><th>Название</th><th>Цвет</th><th>Остаток</th><th>Начальное</th><th>Выдано</th><th>Вес</th><th>Активен</th><th></th></tr></thead>
+      <tbody id="prizesBody"></tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>Добавить приз</h2>
+    <div class="row">
+      <input id="npName" placeholder="Название приза" style="flex:2;min-width:200px">
+      <input id="npColor" type="color" value="#6C5CE7" style="width:50px">
+      <input id="npStock" type="number" min="0" value="1" class="stock-in" title="Остаток">
+      <button class="btn" onclick="addPrize()">+ Добавить</button>
+    </div>
+  </div>
+</section>
+
+<!-- ===== CLIENTS ===== -->
+<section id="tab-clients" class="hidden">
+  <div class="card">
+    <h2>Новый клиент + индивидуальная ссылка (одноразовая)</h2>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">
+      <div><label>ФИО *</label><input id="cName" style="width:100%"></div>
+      <div><label>Телефон</label><input id="cPhone" style="width:100%"></div>
+      <div><label>Email</label><input id="cEmail" type="email" style="width:100%"></div>
+      <div><label>Номер заказа</label><input id="cOrder" style="width:100%"></div>
+      <div><label>Срок ссылки (дней, 0=без срока)</label><input id="cExp" type="number" min="0" value="0" style="width:100%"></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" onclick="createClientLink()">Создать клиента и ссылку</button>
+    </div>
+    <div id="linkResult" class="linkbox hidden" style="margin-top:12px"></div>
+  </div>
+  <div class="card">
+    <h2>Клиенты</h2>
+    <table><thead><tr><th>ID</th><th>ФИО</th><th>Телефон</th><th>Заказ</th><th>Ссылок</th><th></th></tr></thead><tbody id="clientsBody"></tbody></table>
+  </div>
+  <div class="card">
+    <h2>Все ссылки (токены)</h2>
+    <table><thead><tr><th>Токен</th><th>Клиент</th><th>Статус</th><th>Приз</th><th>Крутили</th><th></th></tr></thead><tbody id="tokensBody"></tbody></table>
+  </div>
+</section>
+
+<!-- ===== WINS ===== -->
+<section id="tab-wins" class="hidden">
+  <div class="card">
+    <h2>Выигрыши</h2>
+    <table><thead><tr><th>Дата</th><th>Клиент</th><th>Телефон</th><th>Заказ</th><th>Приз</th><th>Письмо</th></tr></thead><tbody id="winsBody"></tbody></table>
+  </div>
+</section>
+
+<!-- ===== SETTINGS ===== -->
+<section id="tab-settings" class="hidden">
+  <div class="card">
+    <h2>Настройки</h2>
+    <label>Email менеджера (для уведомлений о выигрышах)</label>
+    <input id="sManagerEmail" style="width:320px"><br>
+    <label>Заголовок сайта</label>
+    <input id="sSiteTitle" style="width:320px"><br>
+    <label>URL фронтенда (для генерации ссылок клиенту)</label>
+    <input id="sFrontendUrl" placeholder="http://localhost:5173" style="width:320px">
+    <div style="margin-top:14px"><button class="btn" onclick="saveSettings()">Сохранить</button></div>
+  </div>
+</section>
+
+</main>
+</div>
+
+<script>
+// Если админка открыта с другого порта (например, vite/serve), указываем адрес PHP-бэкенда.
+const API = (location.hostname === 'localhost' && !['80', '443', '8080'].includes(String(location.port)))
+  ? 'http://localhost:8080' : '';
+const adminUrl = a => `${API}/api/admin.php?action=${a}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function msg(text, ok=true){ const el=document.getElementById('globalMsg'); el.textContent=text; el.className='msg '+(ok?'ok':'err'); setTimeout(()=>el.className='msg',4000);}
+
+async function api(action, opts={}){
+  const res = await fetch(adminUrl(action), {
+    credentials:'include',
+    headers:{'Content-Type':'application/json'},
+    ...opts
+  });
+  const data = await res.json().catch(()=>({ok:false,error:'Некорректный ответ сервера'}));
+  if(!res.ok || data.ok===false) throw new Error(data.error||('HTTP '+res.status));
+  return data;
+}
+
+/* ---------- auth ---------- */
+async function doLogin(){
+  try{
+    await fetch(`${API}/api/admin.php?action=login`,{method:'POST',credentials:'include',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({username:lUser.value,password:lPass.value})});
+    showApp();
+  }catch(e){ const el=document.getElementById('loginMsg'); el.textContent=e.message; el.className='msg err';}
+}
+async function doLogout(){ await fetch(`${API}/api/admin.php?action=logout`,{credentials:'include'}); location.reload(); }
+function showApp(){ loginPage.classList.add('hidden'); app.classList.remove('hidden'); loadTab(currentTab); }
+
+/* ---------- tabs ---------- */
+let currentTab='dash';
+document.querySelectorAll('nav [data-tab]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav [data-tab]').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active'); currentTab=b.dataset.tab; loadTab(currentTab);
+});
+function loadTab(t){ t==='dash'&&loadStats(); t==='prizes'&&loadPrizes(); t==='clients'&&(loadClients(),loadTokens()); t==='wins'&&loadWins(); t==='settings'&&loadSettings(); }
+
+/* ---------- stats ---------- */
+async function loadStats(){
+  const d = await api('stats'); const s=d.stats;
+  statsGrid.innerHTML = [
+    ['Выигрышей', s.total_wins],['Активных ссылок', s.active_links],['Использовано ссылок', s.used_links],
+    ['Клиентов', s.clients],['Призов на складе', s.remaining_prizes]
+  ].map(([l,v])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+}
+
+/* ---------- prizes ---------- */
+async function loadPrizes(){
+  const d = await api('prizes');
+  prizesBody.innerHTML = d.prizes.map(p=>`<tr>
+    <td>${p.id}</td>
+    <td><input value="${esc(p.name)}" data-f="name" data-id="${p.id}" style="width:100%"></td>
+    <td><span class="swatch" style="background:${esc(p.color)}"></span>
+        <input type="color" value="${esc(p.color)}" data-f="color" data-id="${p.id}" style="width:34px;padding:2px"></td>
+    <td><input class="stock-in" type="number" min="0" value="${p.stock}" data-f="stock" data-id="${p.id}"></td>
+    <td>${p.initial_stock}</td>
+    <td>${p.won_count}</td>
+    <td><input class="stock-in" type="number" min="0.001" step="0.1" value="${p.weight}" data-f="weight" data-id="${p.id}"></td>
+    <td><input type="checkbox" ${p.is_active?'checked':''} data-f="is_active" data-id="${p.id}"></td>
+    <td><button class="btn small" onclick="savePrize(${p.id})">💾</button>
+        <button class="btn small danger" onclick="delPrize(${p.id})">✖</button></td>
+  </tr>`).join('');
+}
+function collectPrize(id){
+  const get=f=>document.querySelector(`[data-f="${f}"][data-id="${id}"]`);
+  return {id, name:get('name').value, color:get('color').value, stock:+get('stock').value,
+          weight:+get('weight').value, is_active:get('is_active').checked?1:0};
+}
+async function savePrize(id){ try{ await api('prize',{method:'POST',body:JSON.stringify(collectPrize(id))}); msg('Приз сохранён'); loadPrizes(); }catch(e){msg(e.message,false);} }
+async function addPrize(){ try{ await api('prize',{method:'POST',body:JSON.stringify({name:npName.value,color:npColor.value,stock:+npStock.value,is_active:1})}); npName.value=''; msg('Приз добавлен'); loadPrizes(); }catch(e){msg(e.message,false);} }
+async function delPrize(id){ if(!confirm('Удалить приз?'))return; try{ await api('prize_delete',{method:'POST',body:JSON.stringify({id})}); loadPrizes(); }catch(e){msg(e.message,false);} }
+
+/* ---------- clients & links ---------- */
+async function loadClients(){
+  const d = await api('clients');
+  clientsBody.innerHTML = d.clients.map(c=>`<tr>
+    <td>${c.id}</td><td>${esc(c.full_name)}</td><td>${esc(c.phone)}</td><td>${esc(c.order_no)}</td>
+    <td>${c.links_count}</td>
+    <td><button class="btn small" onclick="genLinkFor(${c.id},'${esc(c.full_name).replace(/'/g,"\\'")}')">🔗 Ссылка</button></td>
+  </tr>`).join('');
+}
+async function genLinkFor(clientId,name){
+  try{
+    const d = await api('link',{method:'POST',body:JSON.stringify({client_id:clientId,expires_days:+cExp.value||null})});
+    showLink(d.url, name);
+    loadClients(); loadTokens();
+  }catch(e){msg(e.message,false);}
+}
+async function createClientLink(){
+  try{
+    const exp = +cExp.value;
+    const d = await api('link',{method:'POST',body:JSON.stringify({
+      full_name:cName.value, phone:cPhone.value, email:cEmail.value, order_no:cOrder.value,
+      expires_days: exp>0?exp:null })});
+    showLink(d.url, cName.value);
+    cName.value=cPhone.value=cEmail.value=cOrder.value='';
+    loadClients(); loadTokens();
+  }catch(e){msg(e.message,false);}
+}
+function showLink(url,name){
+  const el=document.getElementById('linkResult'); el.classList.remove('hidden');
+  el.innerHTML=`Для клиента «${esc(name)}» создана одноразовая ссылка:<br><br>
+   <b>${esc(url)}</b><br><br>
+   <button class="btn small" onclick="navigator.clipboard.writeText('${url.replace(/'/g,"\\'")}');this.textContent='✓ Скопировано'">Копировать</button>`;
+}
+async function loadTokens(){
+  const d = await api('tokens');
+  tokensBody.innerHTML = d.tokens.map(t=>{
+    const expired = t.expires_at && new Date(t.expires_at.replace(' ','T')) < new Date();
+    const badge = t.used ? '<span class="badge y">использован</span>'
+      : expired ? '<span class="badge r">просрочен</span>' : '<span class="badge g">активен</span>';
+    return `<tr>
+      <td style="font-family:monospace">${t.token.slice(0,10)}…</td>
+      <td>${esc(t.full_name)}${t.order_no?' <span style="color:var(--mut)">№'+esc(t.order_no)+'</span>':''}</td>
+      <td>${badge}</td><td>${esc(t.prize_name)||'—'}</td>
+      <td>${t.spun_at||'—'}</td>
+      <td><button class="btn small sec" onclick="copyLink('${t.token}')">📋 URL</button></td>
+    </tr>`;
+  }).join('');
+}
+async function copyLink(token){
+  try{
+    const d = await api('settings');
+    const fe = (d.settings && d.settings.frontend_url) || location.origin;
+    navigator.clipboard.writeText(fe.replace(/\/$/,'')+'/#/spin/'+token);
+    msg('Ссылка скопирована');
+  }catch(e){ msg(e.message,false); }
+}
+
+/* ---------- wins ---------- */
+async function loadWins(){
+  const d = await api('wins');
+  winsBody.innerHTML = d.wins.map(w=>`<tr>
+    <td>${w.created_at}</td><td>${esc(w.full_name)}</td><td>${esc(w.phone)}</td>
+    <td>${esc(w.order_no)}</td><td><b>${esc(w.prize_name)}</b></td>
+    <td>${w.emailed?'✅ отправлено':'❌ не отправлено'}</td>
+  </tr>`).join('') || '<tr><td colspan="6" style="color:var(--mut)">Пока нет выигрышей</td></tr>';
+}
+
+/* ---------- settings ---------- */
+async function loadSettings(){ const d=await api('settings'); sManagerEmail.value=d.settings.manager_email||''; sSiteTitle.value=d.settings.site_title||''; sFrontendUrl.value=d.settings.frontend_url||''; }
+async function saveSettings(){ try{ await api('settings',{method:'POST',body:JSON.stringify({manager_email:sManagerEmail.value,site_title:sSiteTitle.value,frontend_url:sFrontendUrl.value})}); msg('Сохранено'); }catch(e){msg(e.message,false);} }
+
+/* ---------- init ---------- */
+(async()=>{
+  try{ const me = await fetch(`${API}/api/admin.php?action=me`,{credentials:'include'}).then(r=>r.json());
+    if(me.authed) showApp();
+  }catch(e){ /* не авторизован */ }
+})();
+</script>
+</body>
+</html>

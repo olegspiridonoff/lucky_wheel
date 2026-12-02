@@ -78,6 +78,14 @@ if ($file !== false && is_file($file) && str_starts_with($file, realpath($root))
     return false; // существующая статика (.html, .png, ...) отдаётся сервером напрямую
 }
 
+/* ---------- Статика / SPA (колесо) ----------
+   Если в папке сайта скопирован собранный фронтенд (frontend/dist -> backend/public),
+   отдаём реальные файлы; иначе index.php сам работает корнем SPA. */
+$distIndex = $root . '/index.html';
+if (is_file($distIndex)) {
+    return false; // Apache/IIS/nginx отдадут index.html и assets сами (правило rewrite срабатывает только для несуществующих путей)
+}
+
 /* ---------- Админка ---------- */
 if ($path === '/' || $path === '/admin' || $path === '/admin/' || str_starts_with($path, '/admin/')) {
     $adminHtml = $root . '/admin/index.html';
@@ -85,6 +93,18 @@ if ($path === '/' || $path === '/admin' || $path === '/admin/' || str_starts_wit
         header('Content-Type: text/html; charset=utf-8');
         readfile($adminHtml);
         return;
+    }
+}
+
+/* ---------- SPA-фолбэк (сборки dist в папке сайта нет) ---------- */
+if (!str_starts_with($path, '/api') && !preg_match('#\.[a-z0-9]{2,5}$#i', $path)) {
+    foreach ([$root . '/../frontend/dist/index.html', $root . '/../../frontend/dist/index.html'] as $cand) {
+        $real = realpath($cand);
+        if ($real !== false && is_file($real)) {
+            header('Content-Type: text/html; charset=utf-8');
+            readfile($real);
+            return;
+        }
     }
 }
 
