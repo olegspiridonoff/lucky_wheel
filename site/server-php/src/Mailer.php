@@ -6,7 +6,7 @@ require_once __DIR__ . '/Database.php';
 /**
  * Отправка писем менеджеру о выигрышах.
  * Транспорты:
- *   'log'       — пишет письма в backend/logs/mail.log (удобно для разработки);
+ *   'log'       — пишет письма в server-php/logs/mail.log (удобно для разработки);
  *   'mail'      — встроенная функция mail() (нужен настроенный MTA на сервере);
  *   'smtp'      — SMTP напрямую (настройки в config/local-config.php, секция smtp;
  *                 поддерживаются STARTTLS/SSL и авторизация LOGIN/PLAIN);

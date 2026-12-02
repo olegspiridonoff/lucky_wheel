@@ -1,15 +1,15 @@
-# артефакты сборки (устаревшая схема; сборка теперь идёт в backend/public)
+# артефакты сборки мока (демо без PHP/БД)
 frontend/dist/
 
-# единый фронт: собранные статики колеса внутри корня сайта — артефакты
-backend/public/index.html
-backend/public/assets/
-backend/public/favicon.svg
-backend/public/prizes/*
-!backend/public/prizes/README.md
+# собранные статики колеса в корне сайта — артефакты `npm run build`
+site/index.html
+site/assets/
+site/favicon.svg
+site/prizes/*
+!site/prizes/README.md
 
 # локальные секреты и настройки разработки
-backend/config/config.php
-backend/config/local-config.php
-backend/logs/
+site/server-php/config/config.php
+site/server-php/config/local-config.php
+site/server-php/logs/
 node_modules/

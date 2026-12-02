@@ -3,8 +3,8 @@
  * ЛОКАЛЬНАЯ конфигурация разработки (SMTP + БД).
  *
  * Скопируйте этот файл в local-config.php и укажите свои данные:
- *   copy    backend\config\local-config.php.example backend\config\local-config.php   (Windows)
- *   cp      backend/config/local-config.php.example backend/config/local-config.php   (Linux/macOS)
+ *   copy    site\server-php\config\local-config.php.example site\server-php\config\local-config.php   (Windows)
+ *   cp      site/server-php/config/local-config.php.example site/server-php/config/local-config.php   (Linux/macOS)
  *
  * config/local-config.php НЕ должен попадать в git (в нём пароли).
  *
@@ -27,7 +27,7 @@ return [
     ],
 
     /* ---------- Почта ---------- */
-    // 'log'       — письма пишутся в backend/logs/mail.log (по умолчанию для разработки)
+    // 'log'       — письма пишутся в server-php/logs/mail.log (по умолчанию для разработки)
     // 'mail'      — встроенная PHP mail() (нужен MTA на машине)
     // 'smtp'      — SMTP напрямую, реализация в src/Mailer.php, без зависимостей
     // 'phpmailer' — через PHPMailer (composer require phpmailer/phpmailer), секция smtp та же

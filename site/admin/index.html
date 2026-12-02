@@ -150,9 +150,11 @@ label{display:block;font-size:12px;color:var(--mut);margin:8px 0 4px}
 </div>
 
 <script>
-// Если админка открыта с другого порта (например, vite/serve), указываем адрес PHP-бэкенда.
-const API = (location.hostname === 'localhost' && !['80', '443', '8080'].includes(String(location.port)))
+// Бэкенд лежит в подпапке ../server-php относительно /admin/.
+// Если админка открыта с другого порта (например, vite/serve), указываем адрес PHP-сервера.
+const HOST = (location.hostname === 'localhost' && !['80', '443', '8080'].includes(String(location.port)))
   ? 'http://localhost:8080' : '';
+const API = `${HOST}/server-php`;
 const adminUrl = a => `${API}/api/admin.php?action=${a}`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 

@@ -1,0 +1,112 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Фронт-контроллер PHP-бэкенда. Лежит в /server-php/ внутри корня сайта,
+ * поэтому все пути считаются относительно ДРУГОЙ папки (корня сайта),
+ * а не относительно себя.
+ *
+ *   SITE_ROOT = dirname(__DIR__)  — корень сайта (index.html, assets/, admin/)
+ *   SELF_DIR  = __DIR__           — /server-php (api/, src/, config/, logs/)
+ *
+ * Назначение:
+ *   GET  /admin[/...]        -> {SITE_ROOT}/admin/index.html (админка)
+ *   GET/POST /api/*          -> api/public.php | api/admin.php
+ *   остальные несуществующие пути -> {SITE_ROOT}/index.html (SPA «колесо»)
+ *
+ * Вызывается из web.config/.htaccess (rewrite на /server-php/index.php)
+ * или напрямую: http://localhost:8080/luckywheel/server-php/index.php?...
+ */
+
+$siteRoot = realpath(dirname(__DIR__));
+$selfDir  = __DIR__;
+
+$uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$uri = rawurldecode($uri);
+
+/* Отрезаем префикс монтирования (например /luckywheel), если проект лежит
+   в подпапке сайта. Определяем его по SCRIPT_NAME фронт-контроллера. */
+$script = rawurldecode(str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? ''));
+$prefix = rtrim(substr($script, 0, -strlen('/index.php')), '/'); // '', '/luckywheel' и т.п.
+if ($prefix !== '' && str_starts_with($uri, $prefix)) {
+    $uri = substr($uri, strlen($prefix)) ?: '/';
+}
+
+$path = '/' . ltrim($uri, '/');
+
+// Защита от обхода корня
+if (str_contains($path, '..')) {
+    http_response_code(400);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => false, 'error' => 'Bad path']);
+    return;
+}
+
+/* ---------- API ---------- */
+if (preg_match('#^/api/?$#', $path)) {
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'ok'   => true,
+        'api'  => [
+            'public' => $prefix . '/server-php/api/public.php?action=segments|status|spin',
+            'admin'  => $prefix . '/server-php/api/admin.php?action=login|prizes|clients|tokens|wins|settings|stats',
+        ],
+        'note' => 'Канонические URL — прямые вызовы server-php/api/*.php.',
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return;
+}
+if (preg_match('#^/api/admin\.php/?$#', $path)) {
+    require $selfDir . '/api/admin.php';
+    return;
+}
+if (preg_match('#^/api/public\.php/?$#', $path)) {
+    require $selfDir . '/api/public.php';
+    return;
+}
+
+/* ---------- Админка ---------- */
+if ($path === '/admin' || $path === '/admin/' || str_starts_with($path, '/admin/')) {
+    $adminHtml = $siteRoot . '/admin/index.html';
+    if (is_file($adminHtml)) {
+        header('Content-Type: text/html; charset=utf-8');
+        readfile($adminHtml);
+        return;
+    }
+    http_response_code(404);
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<h1>Админка не найдена</h1><p>Ожидается файл ' . htmlspecialchars($adminHtml, ENT_QUOTES) . '</p>';
+    return;
+}
+
+/* ---------- Статика и SPA «колесо» (фолбэк для внутренних маршрутов) ----------
+   Существующие статические файлы (.js, .css, .png...) сервер отдаёт сам —
+   до этого блока они обычно не доходят (условие !IsFile в rewrite). Если всё
+   же дошли (некоторые конфигурации IIS/Apache/php -S) — пропускаем наружу. */
+$candidate = $siteRoot !== false ? realpath($siteRoot . $path) : false;
+if ($candidate !== false && is_file($candidate) && str_starts_with($candidate, $siteRoot)) {
+    if (strtolower(pathinfo($candidate, PATHINFO_EXTENSION)) === 'php') {
+        if (PHP_SAPI === 'cli-server') {
+            require $candidate; // php -S выполнит файл отсюда
+            return;
+        }
+        return false; // Apache/IIS выполнят физический *.php сами
+    }
+    return false;     // существующая статика отдаётся сервером
+}
+
+$distIndex = $siteRoot . '/index.html';
+if (!str_starts_with($path, '/api') && !preg_match('#\.[a-z0-9]{2,5}$#i', $path) && is_file($distIndex)) {
+    header('Content-Type: text/html; charset=utf-8');
+    readfile($distIndex);
+    return;
+}
+
+http_response_code(404);
+header('Content-Type: application/json; charset=utf-8');
+echo json_encode([
+    'ok'    => false,
+    'error' => 'Not found: ' . $path,
+    'hint'  => 'Корень сайта должен содержать index.html (npm run build во frontend), '
+             . 'web.config и папку server-php. Админка: /admin/, API: /server-php/api/public.php.',
+], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

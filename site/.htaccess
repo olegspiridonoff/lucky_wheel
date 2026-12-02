@@ -1,0 +1,19 @@
+# Apache (корень сайта = папка site\): фронт в корне, бэкенд — подпапка server-php.
+# Существующие файлы/каталоги отдаются как есть; остальное — во фронт-контроллер.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+
+    # /admin -> /admin/ (иначе относительные ресурсы админки ломаются)
+    RewriteRule ^admin$ admin/ [R=301,L]
+
+    # Алиасы API: /api/public.php -> server-php/api/public.php (старые ссылки)
+    RewriteRule ^api/public\.php$ server-php/api/public.php [L,QSA]
+    RewriteRule ^api/admin\.php$  server-php/api/admin.php  [L,QSA]
+
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ server-php/index.php [L]
+</IfModule>
+
+AddDefaultCharset utf-8

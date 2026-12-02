@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Создание/обновление администратора. Запуск из CLI:
- *   php backend/scripts/create_admin.php <username> <password>
+ *   php site/server-php/scripts/create_admin.php <username> <password>
  */
 require_once __DIR__ . '/../src/Database.php';
 

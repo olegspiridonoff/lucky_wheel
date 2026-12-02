@@ -8,8 +8,8 @@ declare(strict_types=1);
  * GET  /api/public.php?action=status&token=.. -> статус токена (валиден/использован, прошлый выигрыш)
  * POST /api/public.php?action=spin  {token}   -> крутка, возвращает выигрыш
  *
- * Размещение: укажите document root на backend/public или используйте
- * встроенный сервер PHP: php -S localhost:8080 -t backend/public backend/public/router.php
+ * Размещение: корень сайта = папка site/, бэкенд — подпапка server-php; dev-сервер:
+ * php -S localhost:8080 -t . site/server-php/router.php
  */
 require_once __DIR__ . '/../../src/Http.php';
 require_once __DIR__ . '/../../src/WheelService.php';
