@@ -25,6 +25,7 @@ declare(strict_types=1);
  */
 require_once __DIR__ . '/../../src/Http.php';
 require_once __DIR__ . '/../../src/Auth.php';
+require_once __DIR__ . '/../../src/Mailer.php';
 
 Http::cors();
 
@@ -151,7 +152,7 @@ try {
         case 'link': {
             // Создать клиента+токен одним запросом или токен существующему клиенту
             $b = Http::body();
-            $cfg = require __DIR__ . '/../../config/config.php';
+            $cfg = Mailer::cfg(); // config.php + переопределения из local-config.php
             $clientId = (int)($b['client_id'] ?? 0);
 
             if (!$clientId) {

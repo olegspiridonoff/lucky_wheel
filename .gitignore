@@ -1,1 +1,6 @@
 frontend/dist/
+
+# локальные секреты и настройки разработки
+backend/config/config.php
+backend/config/local-config.php
+backend/logs/

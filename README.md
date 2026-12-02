@@ -52,12 +52,50 @@ mysql -u root -p < sql/schema.sql
 ### 2. Бэкенд
 ```bash
 cd backend
-cp config/config.php.example config/config.php   # указать ДБ и email менеджера
-php scripts/create_admin.php admin <пароль>      # учётка администратора
-php -S localhost:8080 -t public public/router.php
+copy config\config.php.example config\config.php       # Windows (cp на Linux/macOS)
+copy config\local-config.php.example config\local-config.php
+#   config.php        — базовые/продовые настройки (структура, дефолты);
+#   local-config.php  — локальные переопределения: БД, SMTP, mail_transport, frontend_url.
+#   Если local-config.php нет, работает только config.php. Оба файла в .gitignore.
+php scripts/create_admin.php admin <пароль>            # учётка администратора
+php -S localhost:8080 -t public public/router.php      # dev-сервер PHP
 ```
 Админка: http://localhost:8080/admin/ (учётки, prizes/остатки, клиенты,
 генерация одноразовых ссылок, список выигрышей, настройки).
+
+Почта о выигрышах (`mail_transport`): `log` (письма в backend/logs/mail.log),
+`mail` (функция mail()), `smtp` (собственный SMTP-клиент в src/Mailer.php,
+настройки в секции `smtp` local-config.php: host/port/username/password/
+encryption ssl|starttls) или `phpmailer` (composer require phpmailer/phpmailer).
+
+#### Размещение за пределами встроенного PHP-сервера (Apache/nginx/IIS)
+Точка входа — `backend/public/index.php` (роутинг `/admin -> админка`,
+`/api/* -> api/*.php`). В репозитории готовы `backend/public/.htaccess` (Apache)
+и `backend/public/web.config` (IIS, нужен модуль URL Rewrite).
+**Document root должен указывать на `backend/public`** — иначе `/admin` отдаёт 404,
+потому что запрос уходит не в этот каталог. Подробности — в разделе «Запуск на IIS».
+
+#### Запуск на IIS (Windows)
+1. Установить PHP (Recommendations: VC redistributable + FastCGI) и включить роль
+   IIS с «Common HTTP Features → Static Content», «Application Development → CGI»
+   и модулем **URL Rewrite** (iis.net/download/urlrewrite — без него web.config игнорируется).
+2. Сайт IIS → Physical path = `<repo>\backend\public` (не корень репозитория!).
+   Порт, например, 8080.
+3. Пул приложений: Managed pipeline = Integrated; если PHP регистрируется как
+   handler — проверить, что `.php` обрабатывается FastCGI-модулем.
+4. Права: чтение для `IUSR`/`IIS_IUSRS` на `backend\public`; запись на
+   `backend\logs` (для mail_transport=log).
+5. БД: установить MySQL, импортировать `sql\schema.sql`, создать
+   `config\config.php` и `config\local-config.php`, затем
+   `php scripts\create_admin.php admin <пароль>` (из каталога backend).
+6. Проверка: `http://localhost:8080/api/public.php?action=segments` → JSON сегментов;
+   `http://localhost:8080/admin/` → форма входа.
+   Если `/admin` всё ещё 404 — URL Rewrite не установлен либо physical path
+   указан неверно; временный обход без rewrite: использовать прямые URL
+   `/admin/index.html`, `/api/public.php?...`, `/api/admin.php?...`.
+7. Фронтенд: собрать `npm run build` (при необходимости с `VITE_API_URL`),
+   отдать статику отдельным сайтом IIS (или тем же портом, другой путь),
+   прокси `/api` не нужен, если API и фронт на одном домене.
 
 ### 3. Фронтенд (реальный API)
 ```bash
