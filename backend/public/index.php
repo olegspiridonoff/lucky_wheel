@@ -5,8 +5,12 @@ declare(strict_types=1);
  * Единая точка входа (фронт-контроллер) для веб-серверов без роутера PHP.
  * Нужен для Apache (mod_rewrite/.htaccess), nginx (try_files) и IIS (URL Rewrite).
  *
- *   GET  /                 -> backend/public/admin/index.html (админка)
- *   GET  /admin[/...]      -> backend/public/admin/index.html
+ * Единый фронт: колесо и админка живут в одной папке backend/public.
+ *   npm run build (frontend) выкладывает сборку колеса прямо сюда
+ *   (vite build.outDir = '../backend/public', emptyOutDir=false — admin/ не трогается).
+ *
+ *   GET  /[/...]           -> index.html (собранный SPA «колесо»)
+ *   GET  /admin[/...]      -> admin/index.html (админка)
  *   POST/GET /api/public*  -> api/public.php
  *   POST/GET /api/admin*   -> api/admin.php
  *   прямой запрос *.php    -> выполняется как есть (fallback, если rewrite сохранил файл)
@@ -78,16 +82,10 @@ if ($file !== false && is_file($file) && str_starts_with($file, realpath($root))
     return false; // существующая статика (.html, .png, ...) отдаётся сервером напрямую
 }
 
-/* ---------- Статика / SPA (колесо) ----------
-   Если в папке сайта скопирован собранный фронтенд (frontend/dist -> backend/public),
-   отдаём реальные файлы; иначе index.php сам работает корнем SPA. */
-$distIndex = $root . '/index.html';
-if (is_file($distIndex)) {
-    return false; // Apache/IIS/nginx отдадут index.html и assets сами (правило rewrite срабатывает только для несуществующих путей)
-}
-
-/* ---------- Админка ---------- */
-if ($path === '/' || $path === '/admin' || $path === '/admin/' || str_starts_with($path, '/admin/')) {
+/* ---------- Админка ----------
+   Идёт ПЕРЕД статикой/SPA: при php -S запросы на несуществующие пути приходят
+   сюда напрямую, и /admin должен работать даже без собранного dist. */
+if ($path === '/admin' || $path === '/admin/' || str_starts_with($path, '/admin/')) {
     $adminHtml = $root . '/admin/index.html';
     if (is_file($adminHtml)) {
         header('Content-Type: text/html; charset=utf-8');
@@ -96,14 +94,36 @@ if ($path === '/' || $path === '/admin' || $path === '/admin/' || str_starts_wit
     }
 }
 
-/* ---------- SPA-фолбэк (сборки dist в папке сайта нет) ---------- */
-if (!str_starts_with($path, '/api') && !preg_match('#\.[a-z0-9]{2,5}$#i', $path)) {
-    foreach ([$root . '/../frontend/dist/index.html', $root . '/../../frontend/dist/index.html'] as $cand) {
-        $real = realpath($cand);
-        if ($real !== false && is_file($real)) {
-            header('Content-Type: text/html; charset=utf-8');
-            readfile($real);
-            return;
+/* ---------- Единый фронт (колесо + админка из одной папки) ----------
+   npm run build в frontend выкладывает сборку колеса прямо в backend/public
+   (build.outDir = '../backend/public'), поэтому:
+     /            -> backend/public/index.html (отдаётся сервером как файл)
+     /assets/*    -> существующие файлы, отдаются сервером
+     /admin/      -> backend/public/admin/index.html (см. выше)
+     /spin/<tok>  -> сюда (несуществующий путь) -> SPA-фолбэк ниже */
+$distIndex = $root . '/index.html';
+if (is_file($distIndex)) {
+    // Существующие статические файлы и корневой index.html — серверу.
+    $file = realpath($root . $path);
+    if ($file !== false && is_file($file) && str_starts_with($file, $root)) {
+        return false;
+    }
+    // Внутренние маршруты SPA (hash-роутер или BrowserRouter) — в index.html.
+    if (!str_starts_with($path, '/api') && !preg_match('#\.[a-z0-9]{2,5}$#i', $path)) {
+        header('Content-Type: text/html; charset=utf-8');
+        readfile($distIndex);
+        return;
+    }
+} else {
+    // Сборка ещё не выложена — fallback на frontend/dist рядом с репозиторием.
+    if (!str_starts_with($path, '/api') && !preg_match('#\.[a-z0-9]{2,5}$#i', $path)) {
+        foreach ([$root . '/../frontend/dist/index.html', $root . '/../../frontend/dist/index.html'] as $cand) {
+            $real = realpath($cand);
+            if ($real !== false && is_file($real)) {
+                header('Content-Type: text/html; charset=utf-8');
+                readfile($real);
+                return;
+            }
         }
     }
 }

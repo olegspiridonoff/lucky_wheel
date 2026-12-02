@@ -1,6 +1,15 @@
+# артефакты сборки (устаревшая схема; сборка теперь идёт в backend/public)
 frontend/dist/
+
+# единый фронт: собранные статики колеса внутри корня сайта — артефакты
+backend/public/index.html
+backend/public/assets/
+backend/public/favicon.svg
+backend/public/prizes/*
+!backend/public/prizes/README.md
 
 # локальные секреты и настройки разработки
 backend/config/config.php
 backend/config/local-config.php
 backend/logs/
+node_modules/
