@@ -12,14 +12,35 @@ declare(strict_types=1);
  *   прямой запрос *.php    -> выполняется как есть (fallback, если rewrite сохранил файл)
  */
 
+$root = __DIR__;
+
 $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-$base = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php')), '/');
+// Если запрос уже попал напрямую в api/*.php (rewrite сохранил скрипт) — исполняем его.
+$script = rawurldecode(str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? ''));
+if (preg_match('#^(/.+)?/api/(public|admin)\.php$#', $script, $m)) {
+    $sub = $m[2];
+    if (!empty($m[1])) { // приложение смонтировано в подпапке (/wheel/api/public.php)
+        $base = $m[1];
+        if (str_starts_with($uri, $base)) {
+            $uri = substr($uri, strlen($base)) ?: '/';
+        }
+    }
+    require $root . '/api/' . $sub . '.php';
+    return;
+}
+$base = rtrim(str_replace('\\', '/', dirname($script ?: '/index.php')), '/');
 if ($base !== '' && str_starts_with($uri, $base)) {
     $uri = substr($uri, strlen($base)) ?: '/';
 }
-$path = '/' . ltrim($uri, '/');
+$path = rawurldecode('/' . ltrim($uri, '/')); // %2F в путях не трактуем как разделитель
 
-$root = __DIR__;
+// Защита от обхода корня (../ и т.п.)
+if (str_contains($path, '..')) {
+    http_response_code(400);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => false, 'error' => 'Bad path']);
+    return;
+}
 
 /* ---------- API ---------- */
 if (preg_match('#^/api/?$#', $path)) {
@@ -34,36 +55,37 @@ if (preg_match('#^/api/?$#', $path)) {
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     return;
 }
-if (str_starts_with($path, '/api/admin')) {
+if (preg_match('#^/api/admin\.php/?$#', $path)) {
     require $root . '/api/admin.php';
     return;
 }
-if (str_starts_with($path, '/api/public')) {
+if (preg_match('#^/api/public\.php/?$#', $path)) {
     require $root . '/api/public.php';
     return;
 }
 
-/* ---------- Админка ---------- */
-if ($path === '/' || $path === '/admin' || $path === '/admin/' || str_starts_with($path, '/admin/')) {
-    // /admin/xxx без расширения считаем SPA-путём админки — отдаём index.html
-    if (!str_contains(basename($path), '.')) {
-        $adminHtml = $root . '/admin/index.html';
-        if (is_file($adminHtml)) {
-            header('Content-Type: text/html; charset=utf-8');
-            readfile($adminHtml);
-            return;
-        }
-    }
-}
-
-/* ---------- Статика (существующие файлы) ---------- */
+/* ---------- Прямые запросы существующих PHP-файлов ----------
+   (fallback, если сервер переписал запрос на index.php, минуя .php-обработчик) */
 $file = realpath($root . $path);
 if ($file !== false && is_file($file) && str_starts_with($file, realpath($root))) {
     if (strtolower(pathinfo($file, PATHINFO_EXTENSION)) === 'php') {
-        require $file; // например /router.php или прямой вызов /api/public.php при отсутствии rewrite
+        if (PHP_SAPI === 'cli-server') {
+            require $file; // встроенный PHP-сервер выполнит файл отсюда
+            return;
+        }
+        return false; // Apache/IIS/nginx выполнят физический *.php сами
+    }
+    return false; // существующая статика (.html, .png, ...) отдаётся сервером напрямую
+}
+
+/* ---------- Админка ---------- */
+if ($path === '/' || $path === '/admin' || $path === '/admin/' || str_starts_with($path, '/admin/')) {
+    $adminHtml = $root . '/admin/index.html';
+    if (is_file($adminHtml)) {
+        header('Content-Type: text/html; charset=utf-8');
+        readfile($adminHtml);
         return;
     }
-    return false; // Apache/nginx/IIS отдадут статический файл сами
 }
 
 /* ---------- Фолбэк: /admin без rewrite, но с несуществующим путём ---------- */
