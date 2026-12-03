@@ -92,6 +92,12 @@ if (preg_match('#^/api/public\.php/?$#', $path)) {
 
 /* ---------- Админка ---------- */
 if ($path === '/admin' || $path === '/admin/' || str_starts_with($path, '/admin/')) {
+    // /admin без слэша -> относительный редирект на /admin/ (важно для
+    // подпапки: Location строится от REQUEST_URI, а не от корня сайта).
+    if ($path === '/admin') {
+        header('Location: ' . $prefix . '/admin/', true, 302);
+        return;
+    }
     $adminHtml = $siteRoot . '/admin/index.html';
     if (is_file($adminHtml)) {
         header('Content-Type: text/html; charset=utf-8');
