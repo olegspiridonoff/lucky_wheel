@@ -11,8 +11,8 @@ declare(strict_types=1);
  * Размещение: корень сайта = папка site/, бэкенд — подпапка server-php; dev-сервер:
  * php -S localhost:8080 -t . site/server-php/router.php
  */
-require_once __DIR__ . '/../../src/Http.php';
-require_once __DIR__ . '/../../src/WheelService.php';
+require_once __DIR__ . '/../src/Http.php';
+require_once __DIR__ . '/../src/WheelService.php';
 
 Http::cors();
 

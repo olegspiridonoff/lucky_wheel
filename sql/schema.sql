@@ -123,10 +123,10 @@ CREATE TABLE IF NOT EXISTS admins (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO admins (username, password) VALUES
-  ('admin', '$2y$10$YQndLhGmV2XnBt5oK4xS2eAa9H9c1gR8W0v1oQ2T3k7lF5PqXyJ1W')
+  ('admin', '$2y$10$iNwQE29YulXF4gJg87MxD.AXvcRIPMBY0XJ0q/fgVKH6oLQX3Uha2')
 ON DUPLICATE KEY UPDATE username = VALUES(username);
 -- ВНИМАНИЕ: если хеш выше не подходит вашему окружению, выполните
--- вход через PHP-скрипт backend/scripts/create_admin.php
+-- сгенерируйте новый: php scripts/create_admin.php admin <пароль> (или mysql: UPDATE admins SET password = ...)
 
 -- ------------------------------------------------------------
 -- Начальные призы (мерч завода KRZMI). Остаток задаёт админ.

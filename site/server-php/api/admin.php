@@ -23,9 +23,9 @@ declare(strict_types=1);
  * admin.php?action=settings                GET|POST email менеджера и т.п.
  * admin.php?action=stats                   GET    сводка
  */
-require_once __DIR__ . '/../../src/Http.php';
-require_once __DIR__ . '/../../src/Auth.php';
-require_once __DIR__ . '/../../src/Mailer.php';
+require_once __DIR__ . '/../src/Http.php';
+require_once __DIR__ . '/../src/Auth.php';
+require_once __DIR__ . '/../src/Mailer.php';
 
 Http::cors();
 
