@@ -21,6 +21,21 @@ final class Database
                 }
             }
             $db  = $cfg['db'];
+            if (($db['driver'] ?? 'mysql') === 'sqlite') {
+                // dev-режим без MySQL: файл БД + sql/schema-sqlite.sql (см. scripts/init_sqlite.php)
+                $file = $db['database'] ?? (__DIR__ . '/../data/wheel.sqlite');
+                if (!is_file($file)) {
+                    throw new RuntimeException(
+                        'SQLite-файл не найден: ' . $file . '. Создайте: php site/server-php/scripts/init_sqlite.php'
+                    );
+                }
+                self::$pdo = new PDO('sqlite:' . $file, null, null, [
+                    PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                ]);
+                self::$pdo->exec('PRAGMA foreign_keys = ON');
+                return self::$pdo;
+            }
             $dsn = sprintf(
                 'mysql:host=%s;port=%d;dbname=%s;charset=%s',
                 $db['host'], $db['port'], $db['dbname'], $db['charset'] ?? 'utf8mb4'

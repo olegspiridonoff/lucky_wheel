@@ -20,7 +20,7 @@ $pdo  = Database::pdo();
 
 $st = $pdo->prepare(
     'INSERT INTO admins (username, password) VALUES (?, ?)
-     ON DUPLICATE KEY UPDATE password = VALUES(password)'
+     ON CONFLICT(username) DO UPDATE SET password = excluded.password'
 );
 $st->execute([$username, $hash]);
 

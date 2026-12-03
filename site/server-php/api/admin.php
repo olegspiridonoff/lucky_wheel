@@ -50,7 +50,13 @@ if ($action === 'me') {
 /* Всё остальное — только для авторизованных */
 Auth::requireAdmin();
 
-$pdo = Database::pdo();
+// Подключение к БД тоже ловим: если MySQL недоступна/не настроена — понятный JSON, а не HTML-500
+try {
+    $pdo = Database::pdo();
+} catch (Throwable $e) {
+    Http::error('Ошибка подключения к БД: ' . $e->getMessage()
+        . '. Проверьте backend-настройки в site/server-php/config/local-config.php (секция db) и что MySQL запущена.', 500);
+}
 
 try {
     switch ($action) {
@@ -232,9 +238,15 @@ try {
                 $b = Http::body();
                 foreach (['manager_email', 'site_title', 'frontend_url'] as $k) {
                     if (isset($b[$k])) {
-                        $pdo->prepare('INSERT INTO settings (skey,svalue) VALUES (?,?)
-                                       ON DUPLICATE KEY UPDATE svalue = VALUES(svalue)')
-                            ->execute([$k, (string)$b[$k]]);
+                        // upsert без ON DUPLICATE (работает и на MySQL, и на SQLite для dev)
+                        $up = $pdo->prepare('UPDATE settings SET svalue = ? WHERE skey = ?');
+                        $up->execute([(string)$b[$k], $k]);
+                        if ($up->rowCount() === 0) {
+                            $ins = $pdo->prepare('INSERT INTO settings (skey,svalue) VALUES (?,?)');
+                            try { $ins->execute([$k, (string)$b[$k]]); }
+                            catch (PDOException) { /* гонка двух вкладок — повторим update */ 
+                                $pdo->prepare('UPDATE settings SET svalue = ? WHERE skey = ?')->execute([(string)$b[$k], $k]); }
+                        }
                     }
                 }
             }
@@ -248,4 +260,6 @@ try {
     }
 } catch (PDOException $e) {
     Http::error('Ошибка БД: ' . $e->getMessage(), 500);
+} catch (Throwable $e) {
+    Http::error('Внутренняя ошибка сервера: ' . $e->getMessage(), 500);
 }

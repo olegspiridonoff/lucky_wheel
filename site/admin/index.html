@@ -161,14 +161,20 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 function msg(text, ok=true){ const el=document.getElementById('globalMsg'); el.textContent=text; el.className='msg '+(ok?'ok':'err'); setTimeout(()=>el.className='msg',4000);}
 
 async function api(action, opts={}){
-  const res = await fetch(adminUrl(action), {
-    credentials:'include',
-    headers:{'Content-Type':'application/json'},
-    ...opts
-  });
+  let res, text;
+  try {
+    res = await fetch(adminUrl(action), {
+      credentials:'include',
+      headers:{'Content-Type':'application/json'},
+      ...opts
+    });
+    text = await res.text();
+  } catch(e){
+    // сетевая ошибка / сервер недоступен — тоже показываем адрес, а не молчим
+    throw new Error(`Сетевая ошибка запроса к ${adminUrl(action)}: ${e.message}. Проверьте, что PHP-бэкенд запущен.`);
+  }
   // Если вместо JSON прилетел HTML (404/500 страница сервера, неверный путь к API) —
   // показываем понятную ошибку с адресом, а не молчим.
-  const text = await res.text();
   let data;
   try { data = JSON.parse(text); }
   catch(e){
@@ -181,23 +187,38 @@ async function api(action, opts={}){
 
 /* ---------- auth ---------- */
 async function doLogin(){
+  const el=document.getElementById('loginMsg');
   try{
-    await fetch(`${API}/api/admin.php?action=login`,{method:'POST',credentials:'include',
+    const res = await fetch(`${API}/api/admin.php?action=login`,{method:'POST',credentials:'include',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({username:lUser.value,password:lPass.value})});
+    const text = await res.text();
+    let d; try{ d=JSON.parse(text); }catch(e){ throw new Error(`Не-JSON ответ (HTTP ${res.status}). Проверьте адрес бэкенда: ${API}/api/admin.php`); }
+    if(!res.ok || d.ok===false) throw new Error(d.error||('Ошибка входа, HTTP '+res.status));
+    el.textContent=''; el.className='msg';
     showApp();
-  }catch(e){ const el=document.getElementById('loginMsg'); el.textContent=e.message; el.className='msg err';}
+  }catch(e){ el.textContent=e.message; el.className='msg err'; }
 }
 async function doLogout(){ await fetch(`${API}/api/admin.php?action=logout`,{credentials:'include'}); location.reload(); }
 function showApp(){ loginPage.classList.add('hidden'); app.classList.remove('hidden'); loadTab(currentTab); }
 
 /* ---------- tabs ---------- */
 let currentTab='dash';
-document.querySelectorAll('nav [data-tab]').forEach(b=>b.onclick=()=>{
-  document.querySelectorAll('nav [data-tab]').forEach(x=>x.classList.remove('active'));
-  b.classList.add('active'); currentTab=b.dataset.tab; loadTab(currentTab);
-});
-function loadTab(t){ t==='dash'&&loadStats(); t==='prizes'&&loadPrizes(); t==='clients'&&(loadClients(),loadTokens()); t==='wins'&&loadWins(); t==='settings'&&loadSettings(); }
+function switchTab(t){
+  if(!document.getElementById('tab-'+t)) t='dash';
+  currentTab=t;
+  // подсветка активной кнопки
+  document.querySelectorAll('nav [data-tab]').forEach(x=>x.classList.toggle('active',x.dataset.tab===t));
+  // ПОКАЗ нужной секции и СКРЫТИЕ остальных.
+  // Именно этого не хватало: секции имели класс hidden, а переключался только класс
+  // active у кнопок — поэтому после входа всегда оставался виден лишь дашборд.
+  document.querySelectorAll('main section[id^="tab-"]').forEach(s=>s.classList.toggle('hidden', s.id!=='tab-'+t));
+  loadTab(t);
+}
+document.querySelectorAll('nav [data-tab]').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
+function loadTab(t){ try{
+  t==='dash'&&loadStats(); t==='prizes'&&loadPrizes(); t==='clients'&&(loadClients(),loadTokens()); t==='wins'&&loadWins(); t==='settings'&&loadSettings();
+}catch(e){ msg('Ошибка вкладки «'+t+'»: '+e.message,false); } }
 
 /* ---------- stats ---------- */
 async function loadStats(){
@@ -307,9 +328,18 @@ async function saveSettings(){ try{ await api('settings',{method:'POST',body:JSO
 
 /* ---------- init ---------- */
 (async()=>{
-  try{ const me = await fetch(`${API}/api/admin.php?action=me`,{credentials:'include'}).then(r=>r.json());
+  try{
+    const res = await fetch(`${API}/api/admin.php?action=me`,{credentials:'include'});
+    const text = await res.text();
+    let me; try{ me=JSON.parse(text); }
+    catch(err){ throw new Error(`Бэкенд отвечает не JSON (HTTP ${res.status}) по адресу ${API}/api/admin.php. Проверьте, что PHP запущен и путь верный.`); }
     if(me.authed) showApp();
-  }catch(e){ /* не авторизован */ }
+  }catch(e){
+    // сервер недоступен или ошибка — не молчим: подсказка прямо на странице логина
+    console.warn('admin init:', e.message);
+    const el=document.getElementById('loginMsg');
+    if(el && !/неверный/i.test(e.message)) { el.textContent='⚠ '+e.message; el.className='msg err'; }
+  }
 })();
 </script>
 </body>

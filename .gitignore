@@ -1,15 +1,1 @@
-# артефакты сборки мока (демо без PHP/БД)
-frontend/dist/
-
-# собранные статики колеса в корне сайта — артефакты `npm run build`
-site/index.html
-site/assets/
-site/favicon.svg
-site/prizes/*
-!site/prizes/README.md
-
-# локальные секреты и настройки разработки
-site/server-php/config/config.php
-site/server-php/config/local-config.php
-site/server-php/logs/
-node_modules/
+site/server-php/data/wheel.sqlite
