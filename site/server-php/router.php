@@ -14,10 +14,15 @@ declare(strict_types=1);
  */
 $uri = rawurldecode(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?: '/');
 
-// Виртуальный префикс /luckywheel (для проверки схемы деплоя в подпапку сайта)
-if (str_starts_with($uri, '/luckywheel')) {
-    $_SERVER['SCRIPT_NAME'] = '/luckywheel' . ($_SERVER['SCRIPT_NAME'] ?? '');
-    $uri = substr($uri, strlen('/luckywheel')) ?: '/';
+/* Виртуальные префиксы для проверки схемы «проект в подпапке сайта»
+   (http://host/luckywheel/..., http://host/luckywheelkrzmi/...). Реальный
+   деплой на IIS обрабатывает подпапку сам (SCRIPT_NAME), здесь эмулируем. */
+foreach (['/luckywheelkrzmi', '/luckywheel'] as $vp) {
+    if (str_starts_with($uri, $vp)) {
+        $_SERVER['SCRIPT_NAME'] = $vp . ($_SERVER['SCRIPT_NAME'] ?? '');
+        $uri = substr($uri, strlen($vp)) ?: '/';
+        break;
+    }
 }
 
 $siteRoot = realpath(__DIR__ . '/..'); // папка site/
