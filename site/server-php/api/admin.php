@@ -272,8 +272,10 @@ try {
                 Http::json(['ok' => false, 'error' => 'Некорректный адрес получателя', 'diagnostics' => $diag], 422);
             }
             $cfg = Mailer::freshCfg(); // актуальный конфиг даже при резидентном PHP/opcache
-            $msgId = sprintf('kw-test-%s@%s', date('YmdHis'),
-                preg_replace('/^[^@]*@/', '', (string)($cfg['mail_from'] ?? 'localhost')) ?: 'localhost');
+            $midDom = preg_replace('/[^A-Za-z0-9.\-]/', '',
+                (string)preg_replace('/^[^@]*@/', '', (string)($cfg['mail_from'] ?? '')));
+            if ($midDom === '' || !str_contains($midDom, '.')) { $midDom = 'localhost'; }
+            $msgId = sprintf('kw-test-%s@%s', date('YmdHis'), $midDom);
             $subject = 'Тестовое письмо: Колесо фортуны KRZMI';
             $body = "Это тестовое уведомление из админ-панели колеса фортуны KRZMI.\n"
                   . "Транспорт: {$diag['transport']}, SMTP: {$diag['smtp_host']}:{$diag['smtp_port']} ({$diag['encryption']}).\n"
@@ -295,7 +297,7 @@ try {
                     $err = $smtpErr ?: 'SMTP-отправка вернула ошибку — смотрите error_log PHP (строки "Mailer SMTP:")';
                 } else {
                     $sent = mail($to, '=?UTF-8?B?' . base64_encode($subject) . '=?=', $body,
-                        'From: ' . $cfg['mail_from'] . "\r\nMessage-ID: <$msgId>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8");
+                        Mailer::rfcHeaders($to, $subject, $cfg, $msgId));
                     if (!$sent) { $err = 'Функция mail() вернула false — на машине не настроен MTA'; }
                 }
             } catch (Throwable $e) {

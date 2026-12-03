@@ -162,8 +162,16 @@ final class Mailer
 
         // Без Message-ID письма попадают в спам (особенно Gmail); без Date-заголовка
         // на некоторых MTA теряется порядок/тайминг. Генерируем один раз на письмо.
-        $msgId = sprintf('kw-%s-%s@%s', date('YmdHis'), bin2hex(random_bytes(6)),
-            preg_replace('/^[^@]*@/', '', (string)($cfg['mail_from'] ?? 'localhost')) ?: 'localhost');
+        $fromAddr = trim((string)($cfg['mail_from'] ?? 'no-reply@krzmi.example'));
+        $msgIdDomain = preg_replace('/^[^@]*@/', '', $fromAddr);
+        // RFC 5322: доменная часть Message-ID обязана быть чистым hostname —
+        // без пробелов, кириллицы и угловых скобок (иначе Gmail: 550 5.7.1
+        // "'From' header has non compliant domain name").
+        $msgIdDomain = preg_replace('/[^A-Za-z0-9.\-]/', '', (string)$msgIdDomain);
+        if ($msgIdDomain === '' || !str_contains($msgIdDomain, '.')) {
+            $msgIdDomain = 'localhost';
+        }
+        $msgId = sprintf('kw-%s-%s@%s', date('YmdHis'), bin2hex(random_bytes(6)), $msgIdDomain);
 
         $subject = '🎉 Колесо фортуны KRZMI: выигрыш — ' . $prize['name'];
 
@@ -177,9 +185,6 @@ final class Mailer
         $body .= "Остаток на складе после выдачи: " . max(0, (int)$prize['stock'] - 1) . " шт.\n\n";
         $body .= "Дата: " . date('Y-m-d H:i:s') . "\n";
         $body .= "Не забудьте связаться с клиентом для уточнения условий и сроков получения приза.\n";
-
-        $headers = "From: " . ($cfg['mail_from'] ?? 'no-reply@krzmi.example') . "\r\n"
-                 . "Content-Type: text/plain; charset=UTF-8\r\n";
 
         $transport = (string)($cfg['mail_transport'] ?? 'log');
 
@@ -238,17 +243,43 @@ final class Mailer
 
         if ($transport === 'mail') {
             // mail() требует корректно настроенного MTA на сервере (на Windows обычно нет).
-            $mailHeaders = "From: " . ($cfg['mail_from'] ?? 'no-reply@krzmi.example') . self::CRLF
-                         . 'Message-ID: <' . $msgId . '>' . self::CRLF
-                         . 'MIME-Version: 1.0' . self::CRLF
-                         . "Content-Type: text/plain; charset=UTF-8";
-            $ok = @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '=?=', $body, $mailHeaders);
+            $ok = @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '=?=', $body,
+                self::rfcHeaders($to, $subject, $cfg, $msgId));
             return $ok
                 ? ['ok' => true, 'to' => $to, 'to_source' => $toSource, 'error' => null]
                 : $fail('mail(): вернула false — нужен настроенный MTA/sendmail, на Windows без него не работает');
         }
 
         return $fail("неизвестный mail_transport='$transport' (допустимо: log|mail|smtp|phpmailer)");
+    }
+
+    /**
+     * Единый RFC 5322-совместимый набор заголовков (для mail()/PHPMailer/SMTP).
+     * Ключевые моменты против отбивания Gmail (550 5.7.1 "non compliant domain name"):
+     *  - в From/To/Sender — только чистые addr-spec (без угловых скобок и пробелов);
+     *  - отображаемое имя (кириллица) — только в закодированном Sender, не в From;
+     *  - Date по RFC 2822 (date('r')), Message-ID с доменом отправителя.
+     */
+    public static function rfcHeaders(string $to, string $subject, array $cfg, string $msgId): string
+    {
+        $from = trim((string)($cfg['mail_from'] ?? ''));
+        if (!filter_var($from, FILTER_VALIDATE_EMAIL)) {
+            $from = 'no-reply@krzmi.example';
+        }
+        $fromName = trim((string)($cfg['smtp']['from_name'] ?? ''));
+
+        $h  = 'From: ' . $from . self::CRLF;
+        if ($fromName !== '') {
+            $h .= 'Sender: =?UTF-8?B?' . base64_encode($fromName) . '?= <' . $from . '>' . self::CRLF;
+        }
+        $h .= 'To: <' . $to . '>' . self::CRLF;
+        $h .= 'Message-ID: <' . $msgId . '>' . self::CRLF;
+        $h .= 'Date: ' . date('r') . self::CRLF;
+        $h .= 'Subject: =?UTF-8?B?' . base64_encode($subject) . '?=' . self::CRLF;
+        $h .= 'MIME-Version: 1.0' . self::CRLF;
+        $h .= 'Content-Type: text/plain; charset=UTF-8' . self::CRLF;
+        $h .= 'Content-Transfer-Encoding: 8bit';
+        return $h;
     }
 
     /* ------------------------- SMTP (без внешних зависимостей) ------------------------- */
@@ -262,7 +293,20 @@ final class Mailer
         $pass  = (string)($smtp['password'] ?? '');
         $enc   = strtolower((string)($smtp['encryption'] ?? ($port === 465 ? 'ssl' : 'tls')));
         $from  = (string)($cfg['mail_from'] ?? $user);
-        $fromName = (string)($smtp['from_name'] ?? '');
+        // В MAIL FROM/RCPT TO и заголовках — только чистые адреса (RFC 5321/5322).
+        // Угловые скобки, пробелы и прочий мусор из конфига ломают письмо на стороне Gmail.
+        if (!filter_var($from, FILTER_VALIDATE_EMAIL)) {
+            $error = "mail_from некорректен как addr-spec: '$from' — укажите просто ящик без имени и скобок";
+            error_log('Mailer SMTP: ' . $error);
+            return false;
+        }
+        foreach ([$to] as $addr) {
+            if (!filter_var($addr, FILTER_VALIDATE_EMAIL)) {
+                $error = "адрес получателя некорректен: '$addr'";
+                error_log('Mailer SMTP: ' . $error);
+                return false;
+            }
+        }
 
         if ($host === '' || $to === '') {
             error_log('Mailer: не задан smtp.host/manager_email в конфигурации');
@@ -311,20 +355,9 @@ final class Mailer
             self::smtpCmd($sock, "RCPT TO:<{$to}>", [250, 251]);
             self::smtpCmd($sock, 'DATA', [354]);
 
-            $fromHeader = $fromName !== ''
-                ? sprintf('"%s" <%s>', str_replace('"', '', $fromName), $from)
-                : $from;
-            $msg  = 'From: ' . $fromHeader . self::CRLF;
-            $msg .= 'To: <' . $to . '>' . self::CRLF;
-            if ($msgId !== '') {
-                $msg .= 'Message-ID: <' . $msgId . '>' . self::CRLF;
-            }
-            $msg .= 'Subject: =?UTF-8?B?' . base64_encode($subject) . '?=' . self::CRLF;
-            $msg .= 'Date: ' . date('r') . self::CRLF;
-            $msg .= 'MIME-Version: 1.0' . self::CRLF;
-            $msg .= 'Content-Type: text/plain; charset=UTF-8' . self::CRLF;
-            $msg .= 'Content-Transfer-Encoding: 8bit' . self::CRLF;
-            $msg .= self::CRLF;
+            // Единый RFC-набор заголовков (чистый From, закодированный Sender,
+            // Message-ID/Date по стандарту) — тот же, что для mail()/PHPMailer.
+            $msg  = self::rfcHeaders($to, $subject, $cfg, $msgId) . self::CRLF;
             // byte-stuffing: строки, начинающиеся с '.', удваиваются
             $lines = preg_split("/\r\n|\n/", str_replace("\r\n", "\n", $body));
             foreach ($lines as $ln) {
