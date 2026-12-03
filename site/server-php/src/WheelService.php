@@ -152,8 +152,18 @@ final class WheelService
         $cs->execute([$tok['client_id']]);
         $client = $cs->fetch() ?: [];
 
-        // Письмо менеджеру (не критично для успеха операции)
-        $emailed = Mailer::notifyWin($client, $winner);
+        // Письмо менеджеру (не критично для успеха операции).
+        // Подробный результат пишем в error_log — иначе «письмо не пришло» неотличимо
+        // от «ошибка SMTP» / «кривой адрес» / «конфиг не перечитан».
+        $mailRes = Mailer::notifyWinDetailed($client, $winner);
+        $emailed = (bool)$mailRes['ok'];
+        if (!$emailed) {
+            self::log((int)$tok['id'], (int)$tok['client_id'], (int)$winner['id'], 'mail_fail');
+            error_log('WheelService: письмо о выигрыше НЕ отправлено: ' . ($mailRes['error'] ?? '?')
+                . " (to={$mailRes['to']}, источник адреса: {$mailRes['to_source']})");
+        } elseif (!empty($mailRes['note'])) {
+            error_log('WheelService: ' . $mailRes['note']);
+        }
         $pdo->prepare('UPDATE wins SET emailed = ? WHERE id = ?')->execute([$emailed ? 1 : 0, $winId]);
 
         // Индекс выбранного сегмента среди ВСЕХ активных сегментов —

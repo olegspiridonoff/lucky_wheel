@@ -271,7 +271,7 @@ try {
             if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
                 Http::json(['ok' => false, 'error' => 'Некорректный адрес получателя', 'diagnostics' => $diag], 422);
             }
-            $cfg = Mailer::cfg(true);
+            $cfg = Mailer::freshCfg(); // актуальный конфиг даже при резидентном PHP/opcache
             $msgId = sprintf('kw-test-%s@%s', date('YmdHis'),
                 preg_replace('/^[^@]*@/', '', (string)($cfg['mail_from'] ?? 'localhost')) ?: 'localhost');
             $subject = 'Тестовое письмо: Колесо фортуны KRZMI';
@@ -290,8 +290,9 @@ try {
                         FILE_APPEND) !== false;
                     if (!$sent) { $err = 'Не удалось записать в logs/mail.log (права на папку server-php/logs)'; }
                 } elseif ($diag['transport'] === 'smtp') {
-                    $sent = Mailer::sendSmtp($to, $subject, $body, $cfg, $msgId);
-                    if (!$sent) { $err = 'SMTP-отправка вернула ошибку — смотрите error_log PHP (строки "Mailer SMTP:")'; }
+                    $smtpErr = null;
+                    $sent = Mailer::sendSmtp($to, $subject, $body, $cfg, $msgId, $smtpErr);
+                    $err = $smtpErr ?: 'SMTP-отправка вернула ошибку — смотрите error_log PHP (строки "Mailer SMTP:")';
                 } else {
                     $sent = mail($to, '=?UTF-8?B?' . base64_encode($subject) . '=?=', $body,
                         'From: ' . $cfg['mail_from'] . "\r\nMessage-ID: <$msgId>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8");

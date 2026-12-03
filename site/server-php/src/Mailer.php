@@ -47,12 +47,23 @@ final class Mailer
     }
 
     /**
+     * Конфиг без кэша «на весь процесс»: require с проверкой mtime.
+     * В резидентном PHP (IIS/PHP-FPM/opcache) обычный static-кэш держит старые
+     * значения до перезапуска процесса — правка local-config.php «не замечается».
+     */
+    public static function freshCfg(): array
+    {
+        clearstatcache(true, __DIR__ . '/../config/local-config.php');
+        return self::cfg(true);
+    }
+
+    /**
      * Диагностика конфигурации (для админки): что реально подхватилось после
      * слияния config.php + local-config.php и почему письмо могло не уйти.
      */
     public static function diagnostics(): array
     {
-        $cfg = self::cfg(true); // перечитать конфиг (после правки local-config без reload PHP)
+        $cfg = self::freshCfg(); // перечитать конфиг (после правки local-config без перезапуска PHP)
         $transport = (string)($cfg['mail_transport'] ?? 'log');
         $smtp = $cfg['smtp'] ?? [];
         $problems = [];
@@ -109,22 +120,44 @@ final class Mailer
         ];
     }
 
+    /** Обратная совместимость: просто bool. @see notifyWinDetailed() */
     public static function notifyWin(array $client, array $prize): bool
     {
-        $cfg = self::cfg();
+        return self::notifyWinDetailed($client, $prize)['ok'];
+    }
+
+    /**
+     * @return array{ok:bool,to:string,to_source:string,error:?string}
+     */
+    public static function notifyWinDetailed(array $client, array $prize): array
+    {
+        $cfg = self::freshCfg(); // всегда актуальный конфиг: иначе после правки local-config.php
+                                 // в резидентном PHP (IIS/FPM) письма уходят по старым настройкам
 
         // email менеджера можно переопределить в таблице settings
         $to = trim((string)($cfg['manager_email'] ?? ''));
+        $toSource = null;
         try {
             $v = Database::pdo()->prepare("SELECT svalue FROM settings WHERE skey = 'manager_email'");
             $v->execute();
             $dbTo = trim((string)($v->fetchColumn()));
             // пустая строка в настройках админки = «использовать конфиг», а не «заглушить письма»
-            if ($dbTo !== '') {
+            if ($dbTo !== '' && filter_var($dbTo, FILTER_VALIDATE_EMAIL)) {
                 $to = $dbTo;
+                $toSource = 'settings(админка)';
+            } elseif ($dbTo !== '') {
+                error_log("Mailer: manager_email из настроек админки невалиден ('$dbTo'), используется конфиг");
             }
         } catch (Throwable) {
             /* оставляем из конфига */
+        }
+        $toSource = $toSource ?? 'config';
+        $fail = static function (string $msg) use ($to, $toSource): array {
+            error_log('Mailer notifyWin: ' . $msg);
+            return ['ok' => false, 'to' => $to, 'to_source' => $toSource, 'error' => $msg];
+        };
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            return $fail("получатель не задан или некорректен: '$to' (источник: $toSource)");
         }
 
         // Без Message-ID письма попадают в спам (особенно Gmail); без Date-заголовка
@@ -150,42 +183,33 @@ final class Mailer
 
         $transport = (string)($cfg['mail_transport'] ?? 'log');
 
-        // Диагностика: при любом транспорте, кроме log, пишем запись в mail.log —
-        // иначе «письмо не дошло» неотличимо от «письмо вообще не формировалось».
-        if ($transport !== 'log') {
-            $dir = __DIR__ . '/../logs';
-            if (!is_dir($dir)) {
-                mkdir($dir, 0775, true);
-            }
-            file_put_contents(
-                $dir . '/mail.log',
-                "==== " . date('c') . " => $to | $subject [transport=$transport]\n$body\n\n",
-                FILE_APPEND
-            );
+        // ВСЕГДА пишем полную копию письма в server-php/logs/mail.log (при любом транспорте):
+        // это архив уведомлений и доказательство, что письмо было сформировано и КУДА шло.
+        $dir = __DIR__ . '/../logs';
+        if (!is_dir($dir)) {
+            mkdir($dir, 0775, true);
         }
+        file_put_contents(
+            $dir . '/mail.log',
+            "==== " . date('c') . " => $to | $subject [transport=$transport]\n$body\n\n",
+            FILE_APPEND
+        );
 
         if ($transport === 'log') {
-            $dir = __DIR__ . '/../logs';
-            if (!is_dir($dir)) {
-                mkdir($dir, 0775, true);
-            }
-            $ok = file_put_contents(
-                $dir . '/mail.log',
-                "==== " . date('c') . " => $to | $subject\n$body\n\n",
-                FILE_APPEND
-            ) !== false;
-            return (bool)$ok;
+            return ['ok' => true, 'to' => $to, 'to_source' => $toSource, 'error' => null,
+                    'note' => "транспорт 'log': письмо записано только в mail.log, реальная отправка выключена"];
         }
 
         if ($transport === 'smtp') {
-            return self::sendSmtp($to, $subject, $body, $cfg, $msgId);
+            $err = null;
+            $ok = self::sendSmtp($to, $subject, $body, $cfg, $msgId, $err);
+            return ['ok' => $ok, 'to' => $to, 'to_source' => $toSource, 'error' => $err];
         }
 
         if ($transport === 'phpmailer') {
             $pm = __DIR__ . '/../vendor/autoload.php';
             if (!is_file($pm)) {
-                error_log('Mailer: mail_transport=phpmailer, но vendor/autoload.php не найден (composer require phpmailer/phpmailer)');
-                return false;
+                return $fail('mail_transport=phpmailer, но vendor/autoload.php не найден (composer require phpmailer/phpmailer)');
             }
             require_once $pm;
             try {
@@ -206,25 +230,30 @@ final class Mailer
                 $m->Subject = $subject;
                 $m->Body    = $body;
                 $m->send();
-                return true;
+                return ['ok' => true, 'to' => $to, 'to_source' => $toSource, 'error' => null];
             } catch (Throwable $e) {
-                error_log('Mailer PHPMailer: ' . $e->getMessage());
-                return false;
+                return $fail('PHPMailer: ' . $e->getMessage());
             }
         }
 
-        // mail() требует корректно настроенного MTA на сервере.
-        // Передаём заголовки без последней CRLF (модификаторы-параметры 5-го аргумента).
-        $mailHeaders = "From: " . ($cfg['mail_from'] ?? 'no-reply@krzmi.example') . self::CRLF
-                     . 'Message-ID: <' . $msgId . '>' . self::CRLF
-                     . 'MIME-Version: 1.0' . self::CRLF
-                     . "Content-Type: text/plain; charset=UTF-8";
-        return mail($to, '=?UTF-8?B?' . base64_encode($subject) . '=?=', $body, $mailHeaders);
+        if ($transport === 'mail') {
+            // mail() требует корректно настроенного MTA на сервере (на Windows обычно нет).
+            $mailHeaders = "From: " . ($cfg['mail_from'] ?? 'no-reply@krzmi.example') . self::CRLF
+                         . 'Message-ID: <' . $msgId . '>' . self::CRLF
+                         . 'MIME-Version: 1.0' . self::CRLF
+                         . "Content-Type: text/plain; charset=UTF-8";
+            $ok = @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '=?=', $body, $mailHeaders);
+            return $ok
+                ? ['ok' => true, 'to' => $to, 'to_source' => $toSource, 'error' => null]
+                : $fail('mail(): вернула false — нужен настроенный MTA/sendmail, на Windows без него не работает');
+        }
+
+        return $fail("неизвестный mail_transport='$transport' (допустимо: log|mail|smtp|phpmailer)");
     }
 
     /* ------------------------- SMTP (без внешних зависимостей) ------------------------- */
 
-    public static function sendSmtp(string $to, string $subject, string $body, array $cfg, string $msgId = ''): bool
+    public static function sendSmtp(string $to, string $subject, string $body, array $cfg, string $msgId = '', ?string &$error = null): bool
     {
         $smtp  = $cfg['smtp'] ?? [];
         $host  = (string)($smtp['host'] ?? '');
@@ -248,7 +277,8 @@ final class Mailer
         ]]);
         $sock = @stream_socket_client($remote, $errno, $errstr, $timeout, STREAM_CLIENT_CONNECT, $ctx);
         if (!$sock) {
-            error_log("Mailer SMTP: не удалось подключиться к $remote — $errstr ($errno)");
+            $error = "не удалось подключиться к $remote — $errstr ($errno)";
+            error_log('Mailer SMTP: ' . $error);
             return false;
         }
         stream_set_timeout($sock, (int)$timeout);
@@ -305,7 +335,8 @@ final class Mailer
             @self::smtpCmd($sock, 'QUIT', [221]);
             return true;
         } catch (Throwable $e) {
-            error_log('Mailer SMTP: ' . $e->getMessage());
+            $error = $e->getMessage();
+            error_log('Mailer SMTP: ' . $error);
             return false;
         } finally {
             fclose($sock);
