@@ -16,13 +16,18 @@ final class Mailer
 {
     private const CRLF = "\r\n";
 
+    private static ?array $resolvedCfg = null;
+
     /**
-     * Коннект к MySQL. Сначала пытается использовать настройки из
-     * config/local-config.php (локальная разработка), при его отсутствии —
-     * из config/config.php (продовый конфиг).
+     * Итоговая конфигурация: config/config.php (продовые дефолты) + переопределения
+     * из config/local-config.php (секции db/smtp merging'ятся, скаляры перезаписываются).
+     * Кэшируется на время запроса.
      */
-    public static function cfg(): array
+    public static function cfg(bool $reload = false): array
     {
+        if (self::$resolvedCfg !== null && !$reload) {
+            return self::$resolvedCfg;
+        }
         $base = require __DIR__ . '/../config/config.php';
         $localFile = __DIR__ . '/../config/local-config.php';
         if (is_file($localFile)) {
@@ -38,7 +43,70 @@ final class Mailer
                 }
             }
         }
-        return $base;
+        return self::$resolvedCfg = $base;
+    }
+
+    /**
+     * Диагностика конфигурации (для админки): что реально подхватилось после
+     * слияния config.php + local-config.php и почему письмо могло не уйти.
+     */
+    public static function diagnostics(): array
+    {
+        $cfg = self::cfg(true); // перечитать конфиг (после правки local-config без reload PHP)
+        $transport = (string)($cfg['mail_transport'] ?? 'log');
+        $smtp = $cfg['smtp'] ?? [];
+        $problems = [];
+
+        if ($transport === 'log') {
+            $problems[] = "mail_transport='log': письма пишутся только в server-php/logs/mail.log, реальная отправка выключена. Поставьте 'smtp' в site/server-php/config/local-config.php";
+        }
+        $to = trim((string)($cfg['manager_email'] ?? ''));
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            $problems[] = "manager_email не задан или некорректен: '$to'";
+        }
+        $from = trim((string)($cfg['mail_from'] ?? ''));
+        if (!filter_var($from, FILTER_VALIDATE_EMAIL)) {
+            $problems[] = "mail_from не задан или некорректен: '$from'";
+        }
+        if ($transport === 'smtp') {
+            if (empty($smtp['host'])) {
+                $problems[] = 'smtp.host пуст';
+            }
+            if (empty($smtp['username'])) {
+                $problems[] = 'smtp.username пуст';
+            }
+            if (($smtp['password'] ?? '') === '') {
+                $problems[] = 'smtp.password пуст';
+            }
+            foreach (['APP_ИЛИ', '(пароль', 'CHANGE_ME', 'ВАШ_'] as $marker) {
+                if (str_contains((string)($smtp['password'] ?? ''), $marker)) {
+                    $problems[] = 'smtp.password выглядит как заглушка из примера — впишите реальный пароль приложения';
+                    break;
+                }
+            }
+            if ($from !== '' && !empty($smtp['username']) && strcasecmp($from, (string)$smtp['username']) !== 0) {
+                $problems[] = "mail_from ('$from') ≠ smtp.username ('{$smtp['username']}') — Яндекс/Gmail отклонят такую отправку";
+            }
+        }
+        if (!function_exists('stream_socket_client')) {
+            $problems[] = 'функция stream_socket_client недоступна — SMTP-клиент работать не сможет';
+        }
+
+        $logFile = __DIR__ . '/../logs/mail.log';
+        $logWritable = is_dir(dirname($logFile)) && is_writable(dirname($logFile));
+
+        return [
+            'transport'   => $transport,
+            'to'          => $to,
+            'from'        => $from,
+            'smtp_host'   => (string)($smtp['host'] ?? ''),
+            'smtp_port'   => (int)($smtp['port'] ?? 465),
+            'encryption'  => (string)($smtp['encryption'] ?? ''),
+            'has_password'=> ($smtp['password'] ?? '') !== '',
+            'log_file'    => $logFile,
+            'log_writable'=> $logWritable,
+            'problems'    => $problems,
+        ];
     }
 
     public static function notifyWin(array $client, array $prize): bool
@@ -46,11 +114,15 @@ final class Mailer
         $cfg = self::cfg();
 
         // email менеджера можно переопределить в таблице settings
-        $to = $cfg['manager_email'] ?? '';
+        $to = trim((string)($cfg['manager_email'] ?? ''));
         try {
             $v = Database::pdo()->prepare("SELECT svalue FROM settings WHERE skey = 'manager_email'");
             $v->execute();
-            $to = $v->fetchColumn() ?: $to;
+            $dbTo = trim((string)($v->fetchColumn()));
+            // пустая строка в настройках админки = «использовать конфиг», а не «заглушить письма»
+            if ($dbTo !== '') {
+                $to = $dbTo;
+            }
         } catch (Throwable) {
             /* оставляем из конфига */
         }
@@ -152,7 +224,7 @@ final class Mailer
 
     /* ------------------------- SMTP (без внешних зависимостей) ------------------------- */
 
-    private static function sendSmtp(string $to, string $subject, string $body, array $cfg, string $msgId = ''): bool
+    public static function sendSmtp(string $to, string $subject, string $body, array $cfg, string $msgId = ''): bool
     {
         $smtp  = $cfg['smtp'] ?? [];
         $host  = (string)($smtp['host'] ?? '');

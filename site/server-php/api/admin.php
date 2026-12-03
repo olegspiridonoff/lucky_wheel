@@ -20,7 +20,8 @@ declare(strict_types=1);
  *
  * admin.php?action=wins                    GET    список выигрышей
  * admin.php?action=tokens                  GET    список токенов (ссылок)
- * admin.php?action=settings                GET|POST email менеджера и т.п.
+ * admin.php?action=settings                GET|POST email менеджера и т.п. (+ диагностика почты)
+ * admin.php?action=mail-test               POST {to?} — отправить тестовое письмо
  * admin.php?action=stats                   GET    сводка
  */
 require_once __DIR__ . '/../src/Http.php';
@@ -251,7 +252,60 @@ try {
                 }
             }
             $rows = $pdo->query('SELECT skey, svalue FROM settings')->fetchAll(PDO::FETCH_KEY_PAIR);
-            Http::json(['ok' => true, 'settings' => $rows]);
+            Http::json([
+                'ok'       => true,
+                'settings' => $rows,
+                'mail'     => Mailer::diagnostics(), // что реально подхватилось из config/local-config
+            ]);
+            break;
+        }
+
+        // Тест письма: реальная отправка на manager_email (или на переданный to)
+        case 'mail-test': {
+            if (Http::method() !== 'POST') {
+                Http::error('mail-test вызывается POST', 405);
+            }
+            $diag = Mailer::diagnostics();
+            $b = Http::body();
+            $to = trim((string)($b['to'] ?? '')) ?: $diag['to'];
+            if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+                Http::json(['ok' => false, 'error' => 'Некорректный адрес получателя', 'diagnostics' => $diag], 422);
+            }
+            $cfg = Mailer::cfg(true);
+            $msgId = sprintf('kw-test-%s@%s', date('YmdHis'),
+                preg_replace('/^[^@]*@/', '', (string)($cfg['mail_from'] ?? 'localhost')) ?: 'localhost');
+            $subject = 'Тестовое письмо: Колесо фортуны KRZMI';
+            $body = "Это тестовое уведомление из админ-панели колеса фортуны KRZMI.\n"
+                  . "Транспорт: {$diag['transport']}, SMTP: {$diag['smtp_host']}:{$diag['smtp_port']} ({$diag['encryption']}).\n"
+                  . "Если вы видите это письмо в ящике — почтовая цепочка настроена верно.\n";
+            $sent = false;
+            $err = '';
+            try {
+                if ($diag['transport'] === 'log') {
+                    // при log-транспорте «тест» = проверка, что лог пишется
+                    $dir = __DIR__ . '/../logs';
+                    if (!is_dir($dir)) { @mkdir($dir, 0775, true); }
+                    $sent = file_put_contents($dir . '/mail.log',
+                        "==== " . date('c') . " => $to | $subject [TEST transport=log]\n$body\n\n",
+                        FILE_APPEND) !== false;
+                    if (!$sent) { $err = 'Не удалось записать в logs/mail.log (права на папку server-php/logs)'; }
+                } elseif ($diag['transport'] === 'smtp') {
+                    $sent = Mailer::sendSmtp($to, $subject, $body, $cfg, $msgId);
+                    if (!$sent) { $err = 'SMTP-отправка вернула ошибку — смотрите error_log PHP (строки "Mailer SMTP:")'; }
+                } else {
+                    $sent = mail($to, '=?UTF-8?B?' . base64_encode($subject) . '=?=', $body,
+                        'From: ' . $cfg['mail_from'] . "\r\nMessage-ID: <$msgId>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8");
+                    if (!$sent) { $err = 'Функция mail() вернула false — на машине не настроен MTA'; }
+                }
+            } catch (Throwable $e) {
+                $err = $e->getMessage();
+            }
+            Http::json([
+                'ok'          => $sent,
+                'sent_to'     => $to,
+                'error'       => $err ?: null,
+                'diagnostics' => Mailer::diagnostics(),
+            ], $sent ? 200 : 502);
             break;
         }
 

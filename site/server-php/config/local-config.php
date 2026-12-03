@@ -34,6 +34,8 @@ return [
     // 'mail'      — встроенная PHP mail() (нужен MTA на машине)
     // 'smtp'      — SMTP напрямую, реализация в src/Mailer.php, без зависимостей
     // 'phpmailer' — через PHPMailer (composer require phpmailer/phpmailer), секция smtp та же
+    // ВНИМАНИЕ: при 'log' письма НЕ уходят на почту, а только пишутся в
+    // server-php/logs/mail.log. Для боевой отправки поставьте 'smtp'.
     'mail_transport' => 'log',
 
     'manager_email' => 'manager@krzmi.example',   // кому слать уведомления о выигрышах
