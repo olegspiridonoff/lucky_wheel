@@ -247,7 +247,10 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
         <circle cx={CX} cy={CY} r={R + 2} fill="none" stroke="rgba(0,0,0,.35)" strokeWidth="2" />
 
         {paths.map(({ d, seg, i }) => {
-          const fill = FALLBACK_COLORS[i % 2];
+          // Цвет сектора = цвет приза из админки (вкладка «Призы»).
+          // Если у приза цвета нет — шахматная запасная палитра.
+          const c = (seg.color || '').trim();
+          const fill = /^#[0-9a-fA-F]{3,8}$/.test(c) ? c : FALLBACK_COLORS[i % 2];
           return <path key={seg.id ?? i} d={d} fill={fill} stroke="#12142b" strokeWidth="2" />;
         })}
 
@@ -263,9 +266,18 @@ export default function Wheel({ segments = [], rotation = 0, spinning = false, o
             пересекаются, «каша» невозможна. Блок стартует сразу за ступицей и
             умещается до обода; при нехватке места уменьшается шрифт. */}
         {paths.map(({ seg, midDeg, i }) => {
+          // Текст: на тёмных секторах — светлый, на светлых — тёмный.
+          // Тональность считаем из цвета приза (YIQ), если задан.
           const isGold = i % 2 === 1;
+          let lightText = !isGold;
+          const c = (seg.color || '').trim();
+          if (/^#[0-9a-fA-F]{6}$/.test(c)) {
+            const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+            const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+            lightText = yiq < 150; // тёмный цвет -> белый текст
+          }
           const lines = wrapName(seg.name);
-          const fillText = isGold ? '#241a02' : '#fffbe9';
+          const fillText = lightText ? '#fffbe9' : '#241a02';
           const rot = `rotate(${midDeg} ${CX} ${CY})`;
           const zoneStart = HUB_R + 8;   // 64 — сразу за кругом логотипа
           const zoneEnd = R - 12;        // 222 — внутренний край игрового обода

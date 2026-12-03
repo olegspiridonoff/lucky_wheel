@@ -274,3 +274,17 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.7);
   vertical-align: baseline;
 }
+
+/* Описание приза в окне выигрыша (поле description из админки) */
+.win-desc {
+  margin: 4px 18px 14px;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border-left: 3px solid #f5c542;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #d9dcf2;
+  white-space: pre-wrap;   /* админ может писать переносы строк */
+  text-align: left;
+}

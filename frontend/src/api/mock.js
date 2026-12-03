@@ -106,7 +106,7 @@ export async function mockGetSegments() {
   const db = loadDb();
   return {
     ok: true,
-    segments: db.prizes.map((p) => ({ id: p.id, name: p.name, color: p.color, image_path: null })),
+    segments: db.prizes.map((p) => ({ id: p.id, name: p.name, color: p.color, image_path: null, description: p.description ?? null })),
   };
 }
 

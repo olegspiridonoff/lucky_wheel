@@ -16,7 +16,7 @@ final class WheelService
     public static function segments(): array
     {
         $rows = Database::pdo()->query(
-            'SELECT id, name, color, image_path
+            'SELECT id, name, color, image_path, description
                FROM prizes
               WHERE is_active = 1
               ORDER BY sort_order, id'
@@ -32,7 +32,7 @@ final class WheelService
             'SELECT t.id AS token_id, t.token, t.used, t.spun_at, t.expires_at,
                     c.id AS client_id, c.full_name, c.email, c.phone, c.order_no,
                     p.name AS prize_name, p.color AS prize_color, p.id AS prize_id,
-                    p.image_path AS prize_image
+                    p.image_path AS prize_image, p.description AS prize_description
                FROM tokens t
                JOIN clients c ON c.id = t.client_id
           LEFT JOIN prizes p ON p.id = t.prize_id
@@ -58,6 +58,7 @@ final class WheelService
                     'name'       => $row['prize_name'],
                     'color'      => $row['prize_color'],
                     'image_path' => $row['prize_image'] ?? null,
+                    'description' => $row['prize_description'] ?? null,
                     'spun_at'    => $row['spun_at'],
                 ] : null,
             ];
@@ -106,7 +107,7 @@ final class WheelService
             // ПОРЯДОК = как у segments() (sort_order, id): индекс победителя
             // должен совпадать с индексом сегмента на колесе фронтенда.
             $prizes = $pdo->query(
-                'SELECT id, name, color, image_path, stock, weight
+                'SELECT id, name, color, image_path, description, stock, weight
                    FROM prizes
                   WHERE is_active = 1 AND stock > 0
                   ORDER BY sort_order, id
@@ -178,6 +179,7 @@ final class WheelService
                 'name'       => $winner['name'],
                 'color'      => $winner['color'],
                 'image_path' => $winner['image_path'],
+                'description' => $winner['description'] ?? null,
                 'segment_index' => $index !== false ? (int)$index : 0,
                 'remaining'  => (int)$winner['stock'] - 1,
             ],

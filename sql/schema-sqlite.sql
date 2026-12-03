@@ -4,6 +4,7 @@
 CREATE TABLE IF NOT EXISTS prizes (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   name          TEXT    NOT NULL,
+  description   TEXT,
   color         TEXT    NOT NULL DEFAULT '#6C5CE7',
   image_path    TEXT,
   stock         INTEGER NOT NULL DEFAULT 0,

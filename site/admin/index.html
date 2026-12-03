@@ -81,9 +81,9 @@ label{display:block;font-size:12px;color:var(--mut);margin:8px 0 4px}
 <section id="tab-prizes" class="hidden">
   <div class="card">
     <h2>Призы (сегменты колеса)</h2>
-    <p style="color:var(--mut);font-size:13px">Вероятность выпадения приза пропорциональна его остатку (stock). При stock = 0 приз не может выпасть, но остаётся видимым на колесе. Вес — дополнительный множитель вероятности.</p>
+    <p style="color:var(--mut);font-size:13px">Вероятность выпадения приза пропорциональна его остатку (stock). При stock = 0 приз не может выпасть, но остаётся видимым на колесе. Вес — дополнительный множитель вероятности. Цвет окрашивает сектор колеса; картинка показывается в окне выигрыша.</p>
     <table>
-      <thead><tr><th>#</th><th>Название</th><th>Цвет</th><th>Остаток</th><th>Начальное</th><th>Выдано</th><th>Вес</th><th>Активен</th><th></th></tr></thead>
+      <thead><tr><th>#</th><th>Картинка</th><th>Название</th><th>Описание (в окне выигрыша)</th><th>Цвет</th><th>Остаток</th><th>Начальное</th><th>Выдано</th><th>Вес</th><th>Активен</th><th></th></tr></thead>
       <tbody id="prizesBody"></tbody>
     </table>
   </div>
@@ -91,10 +91,12 @@ label{display:block;font-size:12px;color:var(--mut);margin:8px 0 4px}
     <h2>Добавить приз</h2>
     <div class="row">
       <input id="npName" placeholder="Название приза" style="flex:2;min-width:200px">
+      <input id="npDesc" placeholder="Описание (необязательно)" style="flex:3;min-width:220px">
       <input id="npColor" type="color" value="#6C5CE7" style="width:50px">
       <input id="npStock" type="number" min="0" value="1" class="stock-in" title="Остаток">
       <button class="btn" onclick="addPrize()">+ Добавить</button>
     </div>
+    <p style="color:var(--mut);font-size:12px;margin-top:8px">Картинку можно прикрепить сразу после создания — кнопка 🖼 в строке таблицы.</p>
   </div>
 </section>
 
@@ -251,11 +253,27 @@ async function loadStats(){
 }
 
 /* ---------- prizes ---------- */
+// URL картинки относительно корня сайта: admin может жить в подпапке, поэтому
+// берём путь до '/admin' и клеим image_path из БД (вида prizes/prize-3.png)
+function prizeImgUrl(path){
+  if(!path) return null;
+  if(/^https?:\/\//i.test(path)) return path;
+  const base = location.pathname.replace(/\/+$/,'').replace(/\/admin(\/.*)?$/i,'');
+  return base + '/' + String(path).replace(/^\/+/,'');
+}
 async function loadPrizes(){
   const d = await api('prizes');
-  prizesBody.innerHTML = d.prizes.map(p=>`<tr>
+  prizesBody.innerHTML = d.prizes.map(p=>{
+    const u = prizeImgUrl(p.image_path);
+    return `<tr>
     <td>${p.id}</td>
+    <td style="text-align:center">${u
+        ? `<img src="${esc(u)}" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:8px;background:#fff">`
+        : '<span style="color:var(--mut)">—</span>'}<br>
+        <button class="btn small sec" title="Загрузить/заменить картинку" onclick="pickImage(${p.id})">🖼</button>
+        ${u?`<button class="btn small danger" title="Удалить картинку" onclick="delImage(${p.id})">✖</button>`:''}</td>
     <td><input value="${esc(p.name)}" data-f="name" data-id="${p.id}" style="width:100%"></td>
+    <td><textarea data-f="description" data-id="${p.id}" rows="2" style="width:100%;resize:vertical" placeholder="Описание для окна выигрыша">${esc(p.description||'')}</textarea></td>
     <td><span class="swatch" style="background:${esc(p.color)}"></span>
         <input type="color" value="${esc(p.color)}" data-f="color" data-id="${p.id}" style="width:34px;padding:2px"></td>
     <td><input class="stock-in" type="number" min="0" value="${p.stock}" data-f="stock" data-id="${p.id}"></td>
@@ -265,16 +283,55 @@ async function loadPrizes(){
     <td><input type="checkbox" ${p.is_active?'checked':''} data-f="is_active" data-id="${p.id}"></td>
     <td><button class="btn small" onclick="savePrize(${p.id})">💾</button>
         <button class="btn small danger" onclick="delPrize(${p.id})">✖</button></td>
-  </tr>`).join('');
+  </tr>`;}).join('');
 }
 function collectPrize(id){
   const get=f=>document.querySelector(`[data-f="${f}"][data-id="${id}"]`);
-  return {id, name:get('name').value, color:get('color').value, stock:+get('stock').value,
+  return {id, name:get('name').value, description:get('description').value.trim(),
+          color:get('color').value, stock:+get('stock').value,
           weight:+get('weight').value, is_active:get('is_active').checked?1:0};
 }
 async function savePrize(id){ try{ await api('prize',{method:'POST',body:JSON.stringify(collectPrize(id))}); msg('Приз сохранён'); loadPrizes(); }catch(e){msg(e.message,false);} }
-async function addPrize(){ try{ await api('prize',{method:'POST',body:JSON.stringify({name:npName.value,color:npColor.value,stock:+npStock.value,is_active:1})}); npName.value=''; msg('Приз добавлен'); loadPrizes(); }catch(e){msg(e.message,false);} }
-async function delPrize(id){ if(!confirm('Удалить приз?'))return; try{ await api('prize_delete',{method:'POST',body:JSON.stringify({id})}); loadPrizes(); }catch(e){msg(e.message,false);} }
+async function addPrize(){ try{ await api('prize',{method:'POST',body:JSON.stringify({name:npName.value,description:npDesc.value,color:npColor.value,stock:+npStock.value,is_active:1})}); npName.value=''; npDesc.value=''; msg('Приз добавлен — теперь можно прикрепить картинку (🖼)'); loadPrizes(); }catch(e){msg(e.message,false);} }
+async function delPrize(id){ if(!confirm('Удалить приз? Файл картинки тоже будет удалён.'))return; try{ await api('prize_delete',{method:'POST',body:JSON.stringify({id})}); loadPrizes(); }catch(e){msg(e.message,false);} }
+
+/* загрузка картинки приза: multipart/form-data на action=prize.
+   Сохраняется сервером в site/prizes/prize-<id>.<ext> и привязывается к призу. */
+let imgInputEl=null;
+function pickImage(id){
+  if(!imgInputEl){
+    imgInputEl=document.createElement('input');
+    imgInputEl.type='file';
+    imgInputEl.accept='image/jpeg,image/png,image/webp,image/gif,image/svg+xml';
+    imgInputEl.style.display='none';
+    document.body.appendChild(imgInputEl);
+  }
+  imgInputEl.onchange = () => uploadImage(id, imgInputEl.files[0]);
+  imgInputEl.value='';
+  imgInputEl.click();
+}
+async function uploadImage(id,file){
+  if(!file) return;
+  const row = collectPrize(id);           // сохраняем вместе с текущими полями строки
+  const fd = new FormData();
+  Object.entries(row).forEach(([k,v])=>fd.append(k,v));
+  fd.append('image', file);
+  msg('Загружаем картинку…');
+  try{
+    const res = await fetch(`${API}/api/admin.php?action=prize`, {
+      method:'POST', credentials:'include', body: fd   // без Content-Type — браузер сам поставит boundary
+    });
+    const text = await res.text();
+    let d; try{ d=JSON.parse(text); }catch(e){ throw new Error(`Не-JSON ответ (HTTP ${res.status}) — проверьте upload_max_filesize в php.ini`); }
+    if(!res.ok || d.ok===false) throw new Error(d.error||('HTTP '+res.status));
+    msg('Картинка загружена и привязана к призу №'+id);
+    loadPrizes();
+  }catch(e){ msg(e.message,false); }
+}
+async function delImage(id){
+  if(!confirm('Удалить картинку приза?')) return;
+  try{ await api('prize_image_delete',{method:'POST',body:JSON.stringify({id})}); msg('Картинка удалена'); loadPrizes(); }catch(e){msg(e.message,false);}
+}
 
 /* ---------- clients & links ---------- */
 async function loadClients(){

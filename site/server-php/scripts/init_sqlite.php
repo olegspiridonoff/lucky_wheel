@@ -22,6 +22,15 @@ $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $pdo->exec('PRAGMA foreign_keys = ON');
 $pdo->exec($schemaSql);
 
+// мягкая миграция существующих dev-баз: добавляем недостающие колонки
+foreach (['prizes' => ['description' => 'TEXT', 'image_path' => 'TEXT'],
+          'tokens'  => ['note' => 'TEXT']] as $tbl => $cols) {
+    $have = array_column($pdo->query("PRAGMA table_info($tbl)")->fetchAll(), 'name');
+    foreach ($cols as $c => $type) {
+        if (!in_array($c, $have, true)) $pdo->exec("ALTER TABLE $tbl ADD COLUMN $c $type");
+    }
+}
+
 // админ admin/admin123
 $hash = password_hash('admin123', PASSWORD_DEFAULT);
 $pdo->prepare('INSERT OR IGNORE INTO admins (username, password) VALUES (?,?)')->execute(['admin', $hash]);

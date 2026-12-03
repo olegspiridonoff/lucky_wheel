@@ -34,6 +34,7 @@ export default function SpinPage({ token }) {
             name: st.win.prize_name || st.win.name,
             color: st.win.color,
             image_path: st.win.image_path ?? null,
+            description: seg.segments?.[idx]?.description ?? st.win.description ?? null,
             segment_index: idx,
           });
           // Мгновенная установка угла на визуальный сектор под стрелкой
@@ -65,6 +66,7 @@ export default function SpinPage({ token }) {
           name: seg.name,
           color: seg.color,
           image_path: seg.image_path ?? null,
+          description: seg.description ?? null,
           segment_index: idx,
         };
       }

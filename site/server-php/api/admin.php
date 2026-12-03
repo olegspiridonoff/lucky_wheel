@@ -74,18 +74,73 @@ try {
 
         case 'prize': {
             if (Http::method() !== 'POST') Http::error('POST required', 405);
-            $b = Http::body();
+            // Тело: multipart/form-data (картинка + поля) ИЛИ JSON (без картинки).
+            $isMultipart = str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'multipart/form-data');
+            $b = $isMultipart ? $_POST : Http::body();
             $name  = trim((string)($b['name'] ?? ''));
             if ($name === '') Http::error('Название приза обязательно');
+
+            // --- Загрузка картинки приза (вложение) ---
+            // Файл сохраняется в файловую систему сайта: site/prizes/prize-<id>.<ext>
+            // и автоматически привязывается к призу через image_path.
+            $imagePath = trim((string)($b['image_path'] ?? '')) ?: null;
+            $uploadedErr = null;
+            $file = $_FILES['image'] ?? null;
+            if ($file && ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                if ($file['error'] !== UPLOAD_ERR_OK) {
+                    $uploadedErr = 'Ошибка загрузки файла на сервер (код ' . $file['error'] . '). '
+                        . 'Проверьте upload_max_filesize / post_max_size в php.ini.';
+                } elseif (!is_uploaded_file($file['tmp_name'])) {
+                    $uploadedErr = 'Файл не был загружен корректно.';
+                } else {
+                    $info = @getimagesize($file['tmp_name']);
+                    $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp',
+                              'image/gif' => 'gif', 'image/svg+xml' => 'svg'];
+                    $mime = $info !== false ? ($info['mime'] ?? '') : '';
+                    $ext  = $extMap[$mime] ?? strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+                    if (!isset($extMap[$mime]) && !in_array($ext, ['jpg','jpeg','png','webp','gif','svg'], true)) {
+                        $uploadedErr = 'Можно загружать только изображения: JPG, PNG, WEBP, GIF, SVG.';
+                    } elseif ($file['size'] > 5 * 1024 * 1024) {
+                        $uploadedErr = 'Файл больше 5 МБ.';
+                    } else {
+                        if ($ext === 'jpeg') $ext = 'jpg';
+                        $dir = realpath(__DIR__ . '/../../prizes');
+                        if ($dir === false) { // папки ещё нет — создадим
+                            $dir = __DIR__ . '/../../prizes';
+                            if (!@mkdir($dir, 0775, true)) $dir = false;
+                        }
+                        $pidHint = (int)($b['id'] ?? 0);
+                        if ($dir !== false && $pidHint > 0) {
+                            // старый файл этого приза (любого расширения) убираем
+                            foreach (['jpg','png','webp','gif','svg'] as $oe) {
+                                $op = $dir . "/prize-$pidHint.$oe";
+                                if (is_file($op)) @unlink($op);
+                            }
+                            $dest = $dir . "/prize-$pidHint.$ext";
+                            if (@move_uploaded_file($file['tmp_name'], $dest)) {
+                                @chmod($dest, 0644);
+                                $imagePath = 'prizes/prize-' . $pidHint . '.' . $ext;
+                            } else {
+                                $uploadedErr = 'Не удалось сохранить файл в папку prizes/ — проверьте права записи (IIS_IUSRS / www-data).';
+                            }
+                        } else {
+                            $uploadedErr = 'Сначала сохраните приз (нужен id), затем загрузите картинку.';
+                        }
+                    }
+                }
+            }
+
             $fields = [
-                'name'      => $name,
-                'color'     => (string)($b['color'] ?? '#6C5CE7'),
-                'stock'     => max(0, (int)($b['stock'] ?? 0)),
-                'weight'    => max(0.001, (float)($b['weight'] ?? 1)),
-                'is_active' => !empty($b['is_active']) ? 1 : 0,
-                'image_path'=> trim((string)($b['image_path'] ?? '')) ?: null,
-                'sort_order'=> (int)($b['sort_order'] ?? 0),
+                'name'        => $name,
+                'description' => trim((string)($b['description'] ?? '')) ?: null,
+                'color'       => (string)($b['color'] ?? '#6C5CE7'),
+                'stock'       => max(0, (int)($b['stock'] ?? 0)),
+                'weight'      => max(0.001, (float)($b['weight'] ?? 1)),
+                'is_active'   => !empty($b['is_active']) ? 1 : 0,
+                'image_path'  => $imagePath,
+                'sort_order'  => (int)($b['sort_order'] ?? 0),
             ];
+            $newId = null;
             if (!empty($b['id'])) {
                 $id = (int)$b['id'];
                 // initial_stock обновляем только если админ задал явно
@@ -103,8 +158,26 @@ try {
                 foreach ($fields as $k => $v) $st->bindValue(":$k", $v);
                 $st->execute();
                 $id = (int)$pdo->lastInsertId();
+                $newId = $id;
             }
-            Http::json(['ok' => true, 'id' => $id]);
+            if ($uploadedErr !== null) Http::error($uploadedErr, 422, ['id' => $id]);
+            Http::json(['ok' => true, 'id' => $id, 'image_path' => $imagePath, 'created' => $newId]);
+            break;
+        }
+
+        case 'prize_image_delete': {
+            $b = Http::body();
+            $id = (int)($b['id'] ?? 0);
+            if (!$id) Http::error('Нужен id');
+            $dir = realpath(__DIR__ . '/../../prizes');
+            if ($dir !== false) {
+                foreach (['jpg','png','webp','gif','svg'] as $oe) {
+                    $op = $dir . "/prize-$id.$oe";
+                    if (is_file($op)) @unlink($op);
+                }
+            }
+            $pdo->prepare('UPDATE prizes SET image_path = NULL WHERE id = ?')->execute([$id]);
+            Http::json(['ok' => true]);
             break;
         }
 
@@ -115,6 +188,14 @@ try {
             $st = $pdo->prepare('DELETE FROM prizes WHERE id = ?');
             $st->execute([$id]); // FK RESTRICT не даст удалить уже выигранный приз
             if ($st->errorCode() === '23000') Http::error('Приз уже выдавался — удаление запрещено, деактивируйте его', 409);
+            // карточка приза больше не нужна — убираем файл картинки из ФС
+            $dir = realpath(__DIR__ . '/../../prizes');
+            if ($dir !== false) {
+                foreach (['jpg','png','webp','gif','svg'] as $oe) {
+                    $op = $dir . "/prize-$id.$oe";
+                    if (is_file($op)) @unlink($op);
+                }
+            }
             Http::json(['ok' => true]);
             break;
         }
