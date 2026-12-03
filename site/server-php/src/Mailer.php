@@ -55,6 +55,11 @@ final class Mailer
             /* оставляем из конфига */
         }
 
+        // Без Message-ID письма попадают в спам (особенно Gmail); без Date-заголовка
+        // на некоторых MTA теряется порядок/тайминг. Генерируем один раз на письмо.
+        $msgId = sprintf('kw-%s-%s@%s', date('YmdHis'), bin2hex(random_bytes(6)),
+            preg_replace('/^[^@]*@/', '', (string)($cfg['mail_from'] ?? 'localhost')) ?: 'localhost');
+
         $subject = '🎉 Колесо фортуны KRZMI: выигрыш — ' . $prize['name'];
 
         $body  = "Клиент выиграл приз в колесе фортуны KRZMI.\n\n";
@@ -71,7 +76,23 @@ final class Mailer
         $headers = "From: " . ($cfg['mail_from'] ?? 'no-reply@krzmi.example') . "\r\n"
                  . "Content-Type: text/plain; charset=UTF-8\r\n";
 
-        if (($cfg['mail_transport'] ?? 'log') === 'log') {
+        $transport = (string)($cfg['mail_transport'] ?? 'log');
+
+        // Диагностика: при любом транспорте, кроме log, пишем запись в mail.log —
+        // иначе «письмо не дошло» неотличимо от «письмо вообще не формировалось».
+        if ($transport !== 'log') {
+            $dir = __DIR__ . '/../logs';
+            if (!is_dir($dir)) {
+                mkdir($dir, 0775, true);
+            }
+            file_put_contents(
+                $dir . '/mail.log',
+                "==== " . date('c') . " => $to | $subject [transport=$transport]\n$body\n\n",
+                FILE_APPEND
+            );
+        }
+
+        if ($transport === 'log') {
             $dir = __DIR__ . '/../logs';
             if (!is_dir($dir)) {
                 mkdir($dir, 0775, true);
@@ -84,11 +105,11 @@ final class Mailer
             return (bool)$ok;
         }
 
-        if (($cfg['mail_transport'] ?? 'log') === 'smtp') {
-            return self::sendSmtp($to, $subject, $body, $cfg);
+        if ($transport === 'smtp') {
+            return self::sendSmtp($to, $subject, $body, $cfg, $msgId);
         }
 
-        if (($cfg['mail_transport'] ?? 'log') === 'phpmailer') {
+        if ($transport === 'phpmailer') {
             $pm = __DIR__ . '/../vendor/autoload.php';
             if (!is_file($pm)) {
                 error_log('Mailer: mail_transport=phpmailer, но vendor/autoload.php не найден (composer require phpmailer/phpmailer)');
@@ -120,13 +141,18 @@ final class Mailer
             }
         }
 
-        // mail() требует корректно настроенного MTA на сервере
-        return mail($to, '=?UTF-8?B?' . base64_encode($subject) . '=?=', $body, $headers);
+        // mail() требует корректно настроенного MTA на сервере.
+        // Передаём заголовки без последней CRLF (модификаторы-параметры 5-го аргумента).
+        $mailHeaders = "From: " . ($cfg['mail_from'] ?? 'no-reply@krzmi.example') . self::CRLF
+                     . 'Message-ID: <' . $msgId . '>' . self::CRLF
+                     . 'MIME-Version: 1.0' . self::CRLF
+                     . "Content-Type: text/plain; charset=UTF-8";
+        return mail($to, '=?UTF-8?B?' . base64_encode($subject) . '=?=', $body, $mailHeaders);
     }
 
     /* ------------------------- SMTP (без внешних зависимостей) ------------------------- */
 
-    private static function sendSmtp(string $to, string $subject, string $body, array $cfg): bool
+    private static function sendSmtp(string $to, string $subject, string $body, array $cfg, string $msgId = ''): bool
     {
         $smtp  = $cfg['smtp'] ?? [];
         $host  = (string)($smtp['host'] ?? '');
@@ -188,6 +214,9 @@ final class Mailer
                 : $from;
             $msg  = 'From: ' . $fromHeader . self::CRLF;
             $msg .= 'To: <' . $to . '>' . self::CRLF;
+            if ($msgId !== '') {
+                $msg .= 'Message-ID: <' . $msgId . '>' . self::CRLF;
+            }
             $msg .= 'Subject: =?UTF-8?B?' . base64_encode($subject) . '?=' . self::CRLF;
             $msg .= 'Date: ' . date('r') . self::CRLF;
             $msg .= 'MIME-Version: 1.0' . self::CRLF;
