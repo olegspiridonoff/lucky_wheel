@@ -22,6 +22,11 @@ final class Http
     {
         http_response_code($code);
         header('Content-Type: application/json; charset=utf-8');
+        // Ответы API динамические (список призов, статус токена, результат
+        // крутки). Без этого заголовка браузер/IIS может отдать кэшированный
+        // segments без свежего description — оверлей выигрыша показывал бы
+        // устаревшие данные.
+        header('Cache-Control: no-store, max-age=0');
         echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }

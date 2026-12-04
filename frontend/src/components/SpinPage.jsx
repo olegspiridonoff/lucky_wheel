@@ -15,6 +15,7 @@ export default function SpinPage({ token }) {
   const [showOverlay, setShowOverlay] = useState(false);
   const [error, setError] = useState('');
   const plannedPrizeId = useRef(null); // prize_id, выданный сервером (для сверки)
+  const serverWinRef = useRef(null);   // объект win из ответа spin API (актуальные поля)
   const segmentsRef = useRef([]);      // актуальный список сегментов для колбэков
   segmentsRef.current = segments;
 
@@ -59,6 +60,7 @@ export default function SpinPage({ token }) {
       const idx = Number.isInteger(visualIdx) ? visualIdx : 0;
       const seg = segmentsRef.current[idx];
       const planned = plannedPrizeId.current; // id, который «выдал» сервер
+      const serverWin = serverWinRef.current; // ответ spin API (может быть шире списка сегментов)
       let winObj = null;
       if (seg) {
         winObj = {
@@ -66,7 +68,24 @@ export default function SpinPage({ token }) {
           name: seg.name,
           color: seg.color,
           image_path: seg.image_path ?? null,
-          description: seg.description ?? null,
+          // Описание берём из СЕРВЕРНОГО ответа, если он есть для этого приза:
+          // список /api/public.php?action=segments отдаётся кэшем браузера/IIS и
+          // может быть устаревшим (без свежего description). Серверный ответ на
+          // spin всегда актуален.
+          description:
+            (serverWin && Number(serverWin.prize_id) === Number(seg.id) && serverWin.description)
+              || seg.description
+              || null,
+          segment_index: idx,
+        };
+      } else if (serverWin) {
+        // Страховка: визуальный сегмент не найден — показываем серверный приз
+        winObj = {
+          id: serverWin.prize_id,
+          name: serverWin.name || serverWin.prize_name,
+          color: serverWin.color,
+          image_path: serverWin.image_path ?? null,
+          description: serverWin.description ?? null,
           segment_index: idx,
         };
       }
@@ -94,6 +113,7 @@ export default function SpinPage({ token }) {
       const res = await api.spin(token);
       const w = res.win;
       plannedPrizeId.current = w?.prize_id ?? null;
+      serverWinRef.current = w ?? null; // описание/картинка из актуального ответа сервера
       // Индекс целевого приза среди РЕАЛЬНО ОТРИСОВАННЫХ сегментов
       const idx = findIndex(w.prize_id, segmentsRef.current);
       // Дождаться следующего кадра, чтобы анимация стартовала корректно

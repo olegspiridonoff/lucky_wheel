@@ -12,23 +12,25 @@
 
 // v2: семенные названия призов укорочены — старая база с длинными именами
 // и старыми токенами сбрасывается автоматически при загрузке
-const DB_KEY = 'krzmi_mock_db_v3';
+// v4: в моке появились description/image_path у призов и описание в ответах
+// status/spin — старая localStorage-база без этих полей пересоздаётся.
+const DB_KEY = 'krzmi_mock_db_v4';
 
 // Порядок = sort_order из sql/schema.sql, чтобы индексы сегментов мока
 // совпадали с колесом на боевом бэкенде
 const PRIZE_SEED = [
-  { name: 'Банный халат',                   color: '#E74C3C', stock: 2 },
-  { name: 'Полотенце',                      color: '#E67E22', stock: 5 },
-  { name: 'Термос',                         color: '#F1C40F', stock: 5 },
-  { name: 'Рюкзак',                         color: '#2ECC71', stock: 3 },
-  { name: 'Термокружка',                    color: '#1ABC9C', stock: 8 },
-  { name: 'Безрукавка',                     color: '#3498DB', stock: 4 },
-  { name: 'Шоппер',                         color: '#9B59B6', stock: 6 },
-  { name: 'Панно',                          color: '#8E44AD', stock: 3 },
-  { name: 'Шампанское',                     color: '#C0392B', stock: 1 },
-  { name: 'Бутылочница',                    color: '#7F8C8D', stock: 2 },
-  { name: 'Скидка 10%',                     color: '#2980B9', stock: 50 },
-  { name: 'Худи',                           color: '#16A085', stock: 4 },
+  { name: 'Банный халат',   color: '#E74C3C', stock: 2,  description: 'Тёплый махровый халат — идеально после бани.' },
+  { name: 'Полотенце',      color: '#E67E22', stock: 5,  description: 'Большое банное полотенце из плотного хлопка.' },
+  { name: 'Термос',         color: '#F1C40F', stock: 5,  description: 'Держит тепло до 12 часов, объём 0,75 л.' },
+  { name: 'Рюкзак',         color: '#2ECC71', stock: 3,  description: 'Городской рюкзак с отделением для ноутбука.' },
+  { name: 'Термокружка',    color: '#1ABC9C', stock: 8,  description: 'Удобная кружка 400 мл с крышкой-непроливайкой.' },
+  { name: 'Безрукавка',     color: '#3498DB', stock: 4,  description: 'Стильная флисовая безрукавка унисекс.' },
+  { name: 'Шоппер',         color: '#9B59B6', stock: 6,  description: 'Вместительная сумка-шоппер из плотной ткани.' },
+  { name: 'Панно',          color: '#8E44AD', stock: 3,  description: 'Декоративное деревянное панно для интерьера.' },
+  { name: 'Шампанское',     color: '#C0392B', stock: 1,  description: 'Ящик игристого (4 бутылки) — только самовывоз, 18+.' },
+  { name: 'Бутылочница',    color: '#7F8C8D', stock: 2,  description: 'Настенная бутылочница в форме АК-47 на 6 бутылок.' },
+  { name: 'Скидка 10%',     color: '#2980B9', stock: 50, description: 'Промокод на скидку 10% действующий 30 дней.' },
+  { name: 'Худи',           color: '#16A085', stock: 4,  description: 'Тёплое худи с капюшоном, размер L/XL.' },
 ];
 
 const TEST_TOKENS = [
@@ -135,6 +137,7 @@ export async function mockGetStatus(token) {
       name: prize.name,
       color: prize.color,
       image_path: prize.image_path ?? null,
+      description: prize.description ?? null,
       spun_at: tok.spun_at,
     };
   }
@@ -197,7 +200,8 @@ export async function mockSpin(token, forcePrize = null) {
       name: winner.name,
       color: winner.color,
       segment_index: segmentIndex,
-      image_path: null,
+      image_path: winner.image_path ?? null,
+      description: winner.description ?? null,
     },
     remaining_stock: Object.fromEntries(db.prizes.map((p) => [p.id, p.stock])),
   };
