@@ -141,8 +141,16 @@ final class WheelService
             $pdo->prepare("UPDATE tokens SET used = 1, spun_at = $now, prize_id = ? WHERE id = ?")
                 ->execute([$winner['id'], $tok['id']]);
 
-            $pdo->prepare('INSERT INTO wins (token_id, client_id, prize_id, prize_name) VALUES (?,?,?,?)')
-                ->execute([$tok['id'], $tok['client_id'], $winner['id'], $winner['name']]);
+            // wins.prize_name есть в актуальных схемах; в старых БД её может не быть
+            // (если авто-миграция ещё не отработала) — вставляем без неё через JOIN-фолбэк.
+            try {
+                $pdo->prepare('INSERT INTO wins (token_id, client_id, prize_id, prize_name) VALUES (?,?,?,?)')
+                    ->execute([$tok['id'], $tok['client_id'], $winner['id'], $winner['name']]);
+            } catch (PDOException $e) {
+                if (!preg_match('/prize_name/i', $e->getMessage())) throw $e;
+                $pdo->prepare('INSERT INTO wins (token_id, client_id, prize_id) VALUES (?,?,?)')
+                    ->execute([$tok['id'], $tok['client_id'], $winner['id']]);
+            }
 
             $winId = (int)$pdo->lastInsertId();
             $pdo->commit();

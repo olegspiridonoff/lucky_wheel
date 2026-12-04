@@ -327,11 +327,29 @@ try {
 
         /* ---------- ВЫИГРЫШИ / СТАТИСТИКА / НАСТРОЙКИ ---------- */
         case 'wins':
+            // win.prize_name — снапшот; если колонки нет или строка пустая (старые записи) — имя из prizes
+            $hasSnap = false;
+            try {
+                $cols = $pdo->query('SELECT * FROM wins LIMIT 0')->columnCount();
+                $meta = $pdo->query('SELECT * FROM wins LIMIT 1');
+                for ($i = 0; $i < $meta->columnCount(); $i++) {
+                    $d = $meta->getColumnMeta($i);
+                    if (($d['name'] ?? '') === 'prize_name') { $hasSnap = true; break; }
+                }
+            } catch (Throwable $e) { /* не критично */ }
+            $selSnap = $hasSnap ? 'w.prize_name AS prize_name_snap' : 'NULL AS prize_name_snap';
             $rows = $pdo->query(
-                'SELECT w.*, c.full_name, c.email, c.phone, c.order_no
-                   FROM wins w JOIN clients c ON c.id = w.client_id
-               ORDER BY w.id DESC'
+                "SELECT w.*, c.full_name, c.email, c.phone, c.order_no, $selSnap, p.name AS prize_name_join
+                   FROM wins w
+                   JOIN clients c ON c.id = w.client_id
+              LEFT JOIN prizes p ON p.id = w.prize_id
+               ORDER BY w.id DESC"
             )->fetchAll();
+            foreach ($rows as &$r) {
+                $snap = $r['prize_name_snap'] ?? null;
+                $r['prize_name'] = ($snap !== null && $snap !== '') ? $snap : ($r['prize_name_join'] ?? '');
+                unset($r['prize_name_snap'], $r['prize_name_join']);
+            }
             Http::json(['ok' => true, 'wins' => $rows]);
             break;
 

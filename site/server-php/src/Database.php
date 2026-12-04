@@ -29,6 +29,9 @@ final class Database
                 'prizes' => ['description' => $isSqlite ? 'TEXT' : 'VARCHAR(500) DEFAULT NULL',
                              'image_path'  => $isSqlite ? 'TEXT' : 'VARCHAR(255) DEFAULT NULL'],
                 'tokens' => ['note'        => $isSqlite ? 'TEXT' : 'VARCHAR(255) DEFAULT NULL'],
+                // снапшот названия приза на момент выигрыша (в MySQL-схеме есть,
+                // в старых SQLite-базах отсутствовал — spin падал с «no column named prize_name»)
+                'wins'   => ['prize_name'  => $isSqlite ? "TEXT DEFAULT ''" : "VARCHAR(150) NOT NULL DEFAULT ''"],
             ];
             foreach ($need as $tbl => $cols) {
                 if ($isSqlite) {
