@@ -12,6 +12,11 @@ require_once __DIR__ . '/Mailer.php';
  */
 final class WheelService
 {
+    /** MySQL требует/поддерживает FOR UPDATE; SQLite — нет */
+    private static function isMysql(PDO $pdo): bool
+    {
+        return $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+    }
     /** Сегменты колеса для клиента (без информации об остатках!) */
     public static function segments(): array
     {
@@ -95,7 +100,8 @@ final class WheelService
         $pdo->beginTransaction();
         try {
             // Защита от повторной крутки на уровне транзакции
-            $st = $pdo->prepare('SELECT used FROM tokens WHERE id = ? FOR UPDATE');
+            $st = $pdo->prepare('SELECT used FROM tokens WHERE id = ?'
+                . (self::isMysql($pdo) ? ' FOR UPDATE' : '')); // SQLite не поддерживает FOR UPDATE
             $st->execute([$tok['id']]);
             if ((int)$st->fetchColumn() === 1) {
                 $pdo->rollBack();
@@ -110,8 +116,8 @@ final class WheelService
                 'SELECT id, name, color, image_path, description, stock, weight
                    FROM prizes
                   WHERE is_active = 1 AND stock > 0
-                  ORDER BY sort_order, id
-                  FOR UPDATE'
+                  ORDER BY sort_order, id'
+                  . (self::isMysql($pdo) ? ' FOR UPDATE' : '') // SQLite не поддерживает FOR UPDATE
             )->fetchAll();
 
             if (!$prizes) {
@@ -131,7 +137,8 @@ final class WheelService
                 return ['ok' => false, 'error' => 'Приз только что закончился, попробуйте ещё раз.', 'code' => 409];
             }
 
-            $pdo->prepare('UPDATE tokens SET used = 1, spun_at = NOW(), prize_id = ? WHERE id = ?')
+            $now = self::isMysql($pdo) ? 'NOW()' : "datetime('now')"; // SQLite не знает NOW()
+            $pdo->prepare("UPDATE tokens SET used = 1, spun_at = $now, prize_id = ? WHERE id = ?")
                 ->execute([$winner['id'], $tok['id']]);
 
             $pdo->prepare('INSERT INTO wins (token_id, client_id, prize_id, prize_name) VALUES (?,?,?,?)')

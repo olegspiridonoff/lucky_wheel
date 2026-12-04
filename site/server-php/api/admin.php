@@ -72,6 +72,31 @@ try {
             Http::json(['ok' => true, 'prizes' => $rows]);
             break;
 
+        /* Диагностика структуры: есть ли колонки description/image_path (старые БД без
+           миграции их не имеют -> фронт не получает описание в segments/spin). */
+        case 'schema-check': {
+            $driver = (string)$pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+            if ($driver === 'sqlite') {
+                $have = array_column($pdo->query('PRAGMA table_info(prizes)')->fetchAll(), 'name');
+            } else {
+                $db = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+                $q = $pdo->prepare('SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS
+                                      WHERE TABLE_SCHEMA = ? AND TABLE_NAME = \'prizes\'');
+                $q->execute([$db]);
+                $have = array_column($q->fetchAll(), 'name');
+            }
+            $cols = ['description' => in_array('description', $have, true),
+                     'image_path'  => in_array('image_path', $have, true)];
+            $total  = (int)$pdo->query('SELECT COUNT(*) FROM prizes')->fetchColumn();
+            $filled = 0;
+            if ($cols['description']) {
+                $filled = (int)$pdo->query("SELECT COUNT(*) FROM prizes WHERE description IS NOT NULL AND TRIM(description) <> ''")->fetchColumn();
+            }
+            Http::json(['ok' => true, 'driver' => $driver, 'columns' => $cols,
+                        'prizes_total' => $total, 'description_filled' => $filled]);
+            break;
+        }
+
         /* ---------- Загрузка картинки приза (отдельное действие) ----------
          * POST multipart/form-data: {id, image}. Обновляет ТОЛЬКО image_path,
          * не трогает остальные поля и НЕ требует name — в отличие от action=prize.
