@@ -31,9 +31,18 @@ final class Http
         self::json(['ok' => false, 'error' => $message] + $extra, $code);
     }
 
-    /** Разобрать JSON-тело POST/PUT */
+    /**
+     * Разобрать тело POST/PUT.
+     * Поддерживает application/json, multipart/form-data (загрузка файлов)
+     * и application/x-www-form-urlencoded — для формовых запросов читаем $_POST,
+     * т.к. php://input при multipart пуст.
+     */
     public static function body(): array
     {
+        $ct = $_SERVER['CONTENT_TYPE'] ?? ($_SERVER['HTTP_CONTENT_TYPE'] ?? '');
+        if (stripos($ct, 'multipart/form-data') !== false || stripos($ct, 'x-www-form-urlencoded') !== false) {
+            return $_POST;
+        }
         $raw = file_get_contents('php://input');
         $data = json_decode($raw ?: '[]', true);
         return is_array($data) ? $data : [];

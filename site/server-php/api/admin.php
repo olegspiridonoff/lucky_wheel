@@ -72,63 +72,70 @@ try {
             Http::json(['ok' => true, 'prizes' => $rows]);
             break;
 
+        /* ---------- Загрузка картинки приза (отдельное действие) ----------
+         * POST multipart/form-data: {id, image}. Обновляет ТОЛЬКО image_path,
+         * не трогает остальные поля и НЕ требует name — в отличие от action=prize.
+         * Файл сохраняется в site/prizes/prize-<id>.<ext> (старый файл удаляется). */
+        case 'prize_image': {
+            if (Http::method() !== 'POST') Http::error('POST required', 405);
+            $id = (int)($_POST['id'] ?? 0);
+            if (!$id) Http::error('Нужен id приза');
+            $row = $pdo->prepare('SELECT id FROM prizes WHERE id = ?');
+            $row->execute([$id]);
+            if (!$row->fetch()) Http::error('Приз не найден', 404);
+
+            $file = $_FILES['image'] ?? null;
+            if (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+                Http::error('Файл картинки не получен. Проверьте upload_max_filesize/post_max_size в php.ini.');
+            }
+            if ($file['error'] !== UPLOAD_ERR_OK) {
+                Http::error('Ошибка загрузки файла на сервер (код ' . $file['error'] . '). '
+                    . 'Проверьте upload_max_filesize / post_max_size в php.ini.', 422);
+            }
+            if (!is_uploaded_file($file['tmp_name'])) Http::error('Файл не был загружен корректно.', 422);
+
+            $info   = @getimagesize($file['tmp_name']);
+            $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp',
+                       'image/gif' => 'gif', 'image/svg+xml' => 'svg'];
+            $mime = $info !== false ? ($info['mime'] ?? '') : '';
+            $ext  = $extMap[$mime] ?? strtolower(pathinfo((string)$file['name'], PATHINFO_EXTENSION));
+            if ($ext === 'jpeg') $ext = 'jpg';
+            if (!isset($extMap[$mime]) && !in_array($ext, ['jpg','png','webp','gif','svg'], true)) {
+                Http::error('Можно загружать только изображения: JPG, PNG, WEBP, GIF, SVG.', 422);
+            }
+            if ($file['size'] > 5 * 1024 * 1024) Http::error('Файл больше 5 МБ.', 422);
+
+            $dir = realpath(__DIR__ . '/../../prizes');
+            if ($dir === false) {
+                $dir = dirname(__DIR__, 2) . '/prizes';
+                if (!@mkdir($dir, 0775, true)) Http::error('Не удалось создать папку prizes/', 500);
+            }
+            foreach (['jpg','png','webp','gif','svg'] as $oe) {
+                $op = $dir . "/prize-$id.$oe";
+                if (is_file($op)) @unlink($op);
+            }
+            $dest = $dir . "/prize-$id.$ext";
+            if (!@move_uploaded_file($file['tmp_name'], $dest)) {
+                Http::error('Не удалось сохранить файл в папку prizes/ — проверьте права записи (IIS_IUSRS / www-data).', 500);
+            }
+            @chmod($dest, 0644);
+            $imagePath = 'prizes/prize-' . $id . '.' . $ext;
+            $pdo->prepare('UPDATE prizes SET image_path = ? WHERE id = ?')->execute([$imagePath, $id]);
+            Http::json(['ok' => true, 'id' => $id, 'image_path' => $imagePath]);
+            break;
+        }
+
         case 'prize': {
             if (Http::method() !== 'POST') Http::error('POST required', 405);
             // Тело: multipart/form-data (картинка + поля) ИЛИ JSON (без картинки).
-            $isMultipart = str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'multipart/form-data');
-            $b = $isMultipart ? $_POST : Http::body();
+            $b = Http::body();
             $name  = trim((string)($b['name'] ?? ''));
             if ($name === '') Http::error('Название приза обязательно');
 
-            // --- Загрузка картинки приза (вложение) ---
-            // Файл сохраняется в файловую систему сайта: site/prizes/prize-<id>.<ext>
-            // и автоматически привязывается к призу через image_path.
+            // Картинка приза загружается отдельным действием action=prize_image
+            // (см. выше); здесь image_path просто переносим как есть, чтобы
+            // обычное сохранение строки не затирал привязанный файл.
             $imagePath = trim((string)($b['image_path'] ?? '')) ?: null;
-            $uploadedErr = null;
-            $file = $_FILES['image'] ?? null;
-            if ($file && ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
-                if ($file['error'] !== UPLOAD_ERR_OK) {
-                    $uploadedErr = 'Ошибка загрузки файла на сервер (код ' . $file['error'] . '). '
-                        . 'Проверьте upload_max_filesize / post_max_size в php.ini.';
-                } elseif (!is_uploaded_file($file['tmp_name'])) {
-                    $uploadedErr = 'Файл не был загружен корректно.';
-                } else {
-                    $info = @getimagesize($file['tmp_name']);
-                    $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp',
-                              'image/gif' => 'gif', 'image/svg+xml' => 'svg'];
-                    $mime = $info !== false ? ($info['mime'] ?? '') : '';
-                    $ext  = $extMap[$mime] ?? strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-                    if (!isset($extMap[$mime]) && !in_array($ext, ['jpg','jpeg','png','webp','gif','svg'], true)) {
-                        $uploadedErr = 'Можно загружать только изображения: JPG, PNG, WEBP, GIF, SVG.';
-                    } elseif ($file['size'] > 5 * 1024 * 1024) {
-                        $uploadedErr = 'Файл больше 5 МБ.';
-                    } else {
-                        if ($ext === 'jpeg') $ext = 'jpg';
-                        $dir = realpath(__DIR__ . '/../../prizes');
-                        if ($dir === false) { // папки ещё нет — создадим
-                            $dir = __DIR__ . '/../../prizes';
-                            if (!@mkdir($dir, 0775, true)) $dir = false;
-                        }
-                        $pidHint = (int)($b['id'] ?? 0);
-                        if ($dir !== false && $pidHint > 0) {
-                            // старый файл этого приза (любого расширения) убираем
-                            foreach (['jpg','png','webp','gif','svg'] as $oe) {
-                                $op = $dir . "/prize-$pidHint.$oe";
-                                if (is_file($op)) @unlink($op);
-                            }
-                            $dest = $dir . "/prize-$pidHint.$ext";
-                            if (@move_uploaded_file($file['tmp_name'], $dest)) {
-                                @chmod($dest, 0644);
-                                $imagePath = 'prizes/prize-' . $pidHint . '.' . $ext;
-                            } else {
-                                $uploadedErr = 'Не удалось сохранить файл в папку prizes/ — проверьте права записи (IIS_IUSRS / www-data).';
-                            }
-                        } else {
-                            $uploadedErr = 'Сначала сохраните приз (нужен id), затем загрузите картинку.';
-                        }
-                    }
-                }
-            }
 
             $fields = [
                 'name'        => $name,
@@ -160,7 +167,6 @@ try {
                 $id = (int)$pdo->lastInsertId();
                 $newId = $id;
             }
-            if ($uploadedErr !== null) Http::error($uploadedErr, 422, ['id' => $id]);
             Http::json(['ok' => true, 'id' => $id, 'image_path' => $imagePath, 'created' => $newId]);
             break;
         }
