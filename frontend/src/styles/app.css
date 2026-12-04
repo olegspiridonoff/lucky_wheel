@@ -52,12 +52,19 @@ body {
 .big-emoji { font-size: 64px; margin: 10px 0; }
 
 /* ---------- Колесо ---------- */
-.wheel-wrap { position: relative; width: min(92vw, 560px); }
+/* Колесо с корпусом целиком лежит внутри квадрата .wheel-wrap (viewBox 1:1),
+   поэтому сверху и снизу достаточно небольших отступов — ничего не перекрывается. */
+.wheel-wrap { position: relative; width: min(92vw, 560px); aspect-ratio: 1 / 1; margin-top: 14px; }
 .wheel-svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 12px 40px rgba(108, 92, 231, .35)); }
 
-/* Стационарный корпус с лампочками */
+/* Стационарный корпус с лампочками — КОНЦЕНТРИЧНЫЙ колесу.
+   1:1 с SVG (viewBox 560): игровая зона R=234, обод ~248, лампочки на ~270
+   от центра. Соотношение сторон 1:1 + border-radius 50% => идеальный круг,
+   центр совпадает с центром .wheel-svg. */
 .wheel-rim {
-  position: absolute; inset: -34px;
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  margin: calc(min(92vw, 560px) * 0.0214); /* ≈12px: внешний край корпуса = 280/268 */
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   background: radial-gradient(circle at 50% 40%, #2b2f5e, #171a38 60%, #0c0e20);
   box-shadow:
@@ -79,16 +86,24 @@ body {
 .bulb.blink { animation: bulbBlink .5s steps(2) infinite; }
 @keyframes bulbBlink { 50% { opacity: .2; box-shadow: 0 0 2px rgba(245,197,66,.2); } }
 
+/* Указатель-стрелка СПРАВА, остриём к колесу (влево). Крупная, вписана в
+   кольцо корпуса: остриё у самого игрового обода, хвост под внешним краем.
+   Ось покачивания — у ОСНОВАНИЯ (правый край, как в эталонном HTML): при
+   проходе границы сектора отклоняется именно КОНЧИК стрелки («цепляется» за
+   штырёк) и упруго возвращается — см. rAF-пружину в Wheel.jsx (transform
+   задаётся из JS, поэтому transition здесь нет). */
 .wheel-pointer {
   position: absolute;
-  top: -30px; left: 50%;
-  transform: translateX(-50%);
+  top: 50%; right: calc(min(92vw, 560px) * 0.025); /* ≈14px: остриё у самого обода */
+  transform: translateY(-50%);
+  transform-origin: calc(100% - 4px) 50%; /* ось у ОСНОВАНИЯ (правый край) — отклоняется кончик */
   z-index: 6;
-  font-size: 44px; line-height: 1;
-  color: var(--gold);
-  text-shadow: 0 0 10px rgba(245, 197, 66, .8), 0 3px 6px rgba(0, 0, 0, .6);
-  filter: drop-shadow(0 2px 3px rgba(0,0,0,.5));
+  width: clamp(52px, 12vw, 72px);
+  line-height: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 0 12px rgba(245, 197, 66, .85)) drop-shadow(0 3px 6px rgba(0, 0, 0, .6));
 }
+.wheel-pointer-svg { width: 100%; height: auto; display: block; }
 
 .wheel-label {
   font-family: 'Manrope', system-ui, sans-serif;
@@ -101,7 +116,8 @@ body {
 .wheel-logo-sub { fill: var(--mut); font-size: 10px; }
 
 /* ---------- Кнопка ---------- */
-.controls { margin-top: 26px; text-align: center; }
+/* Отступ увеличен: нижний край корпуса с лампочками не должен перекрывать кнопку */
+.controls { margin-top: 56px; text-align: center; }
 .btn {
   font-family: 'Russo One', sans-serif;
   font-size: 20px;
@@ -243,3 +259,32 @@ body {
 }
 .mock-links a:hover { opacity: 1; }
 .mock-links .mock-reset { color: #ff9d9d; }
+/* Ссылки «гарантированный приз» — второй рядом баннера */
+.mock-prize-links {
+  width: 100%;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 196, 0, 0.35);
+}
+.mock-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 4px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  vertical-align: baseline;
+}
+
+/* Описание приза в окне выигрыша (поле description из админки) */
+.win-desc {
+  margin: 4px 18px 14px;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border-left: 3px solid #f5c542;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #d9dcf2;
+  white-space: pre-wrap;   /* админ может писать переносы строк */
+  text-align: left;
+}

@@ -10,21 +10,27 @@
  * в баннере режима теста (?mock=1&reset=1 или клик по ссылке "сбросить").
  */
 
-const DB_KEY = 'krzmi_mock_db_v1';
+// v2: семенные названия призов укорочены — старая база с длинными именами
+// и старыми токенами сбрасывается автоматически при загрузке
+// v4: в моке появились description/image_path у призов и описание в ответах
+// status/spin — старая localStorage-база без этих полей пересоздаётся.
+const DB_KEY = 'krzmi_mock_db_v4';
 
+// Порядок = sort_order из sql/schema.sql, чтобы индексы сегментов мока
+// совпадали с колесом на боевом бэкенде
 const PRIZE_SEED = [
-  { name: 'Банный халат',                   color: '#E74C3C', stock: 2 },
-  { name: 'Большое банное полотенце',        color: '#E67E22', stock: 5 },
-  { name: 'Термос',                         color: '#F1C40F', stock: 5 },
-  { name: 'Рюкзак',                         color: '#2ECC71', stock: 3 },
-  { name: 'Термокружка',                    color: '#1ABC9C', stock: 8 },
-  { name: 'Безрукавка',                     color: '#3498DB', stock: 4 },
-  { name: 'Шоппер',                         color: '#9B59B6', stock: 6 },
-  { name: 'Панно',                          color: '#8E44AD', stock: 3 },
-  { name: 'Ящик шампанского (4 бутылки)',    color: '#C0392B', stock: 1 },
-  { name: 'Бутылочница (в форме АК-47)',     color: '#7F8C8D', stock: 2 },
-  { name: 'Скидка 10% на следующий заказ',  color: '#2980B9', stock: 50 },
-  { name: 'Худи',                           color: '#16A085', stock: 4 },
+  { name: 'Банный халат',   color: '#E74C3C', stock: 2,  description: 'Тёплый махровый халат — идеально после бани.' },
+  { name: 'Полотенце',      color: '#E67E22', stock: 5,  description: 'Большое банное полотенце из плотного хлопка.' },
+  { name: 'Термос',         color: '#F1C40F', stock: 5,  description: 'Держит тепло до 12 часов, объём 0,75 л.' },
+  { name: 'Рюкзак',         color: '#2ECC71', stock: 3,  description: 'Городской рюкзак с отделением для ноутбука.' },
+  { name: 'Термокружка',    color: '#1ABC9C', stock: 8,  description: 'Удобная кружка 400 мл с крышкой-непроливайкой.' },
+  { name: 'Безрукавка',     color: '#3498DB', stock: 4,  description: 'Стильная флисовая безрукавка унисекс.' },
+  { name: 'Шоппер',         color: '#9B59B6', stock: 6,  description: 'Вместительная сумка-шоппер из плотной ткани.' },
+  { name: 'Панно',          color: '#8E44AD', stock: 3,  description: 'Декоративное деревянное панно для интерьера.' },
+  { name: 'Шампанское',     color: '#C0392B', stock: 1,  description: 'Ящик игристого (4 бутылки) — только самовывоз, 18+.' },
+  { name: 'Бутылочница',    color: '#7F8C8D', stock: 2,  description: 'Настенная бутылочница в форме АК-47 на 6 бутылок.' },
+  { name: 'Скидка 10%',     color: '#2980B9', stock: 50, description: 'Промокод на скидку 10% действующий 30 дней.' },
+  { name: 'Худи',           color: '#16A085', stock: 4,  description: 'Тёплое худи с капюшоном, размер L/XL.' },
 ];
 
 const TEST_TOKENS = [
@@ -102,7 +108,7 @@ export async function mockGetSegments() {
   const db = loadDb();
   return {
     ok: true,
-    segments: db.prizes.map((p) => ({ id: p.id, name: p.name, color: p.color, image_path: null })),
+    segments: db.prizes.map((p) => ({ id: p.id, name: p.name, color: p.color, image_path: null, description: p.description ?? null })),
   };
 }
 
@@ -131,13 +137,18 @@ export async function mockGetStatus(token) {
       name: prize.name,
       color: prize.color,
       image_path: prize.image_path ?? null,
+      description: prize.description ?? null,
       spun_at: tok.spun_at,
     };
   }
   return base;
 }
 
-export async function mockSpin(token) {
+/**
+ * Тестовый режим: forcePrize — id приза, который ОБЯЗАТЕЛЬНО должен выпасть
+ * (используется ссылками вида /#/spin/<token>?prize=<id> в баннере теста).
+ */
+export async function mockSpin(token, forcePrize = null) {
   await netDelay(400);
   const db = loadDb();
   const tok = db.tokens.find((t) => t.token.toLowerCase() === String(token).toLowerCase());
@@ -150,13 +161,21 @@ export async function mockSpin(token) {
   const available = db.prizes.filter((p) => p.stock > 0);
   if (!available.length) throw httpError('Призы закончились. Свяжитесь с менеджером.', 503, 'no_prizes');
 
-  // Взвешенный случайный выбор пропорционально остатку (как pickWeighted в PHP)
-  const total = available.reduce((s, p) => s + p.stock, 0);
-  let r = Math.random() * total;
-  let winner = available[available.length - 1];
-  for (const p of available) {
-    r -= p.stock;
-    if (r <= 0) { winner = p; break; }
+  let winner = null;
+  if (forcePrize != null && forcePrize !== '') {
+    // Принудительный выбор конкретного приза (для тестирования каждого сектора)
+    winner = db.prizes.find((p) => p.id === Number(forcePrize));
+    if (!winner) throw httpError(`Приз с id=${forcePrize} не найден.`, 404, 'bad_prize');
+    if (winner.stock <= 0) throw httpError(`Приз «${winner.name}» закончился (stock=0).`, 409, 'no_stock');
+  } else {
+    // Взвешенный случайный выбор пропорционально остатку (как pickWeighted в PHP)
+    const total = available.reduce((s, p) => s + p.stock, 0);
+    let r = Math.random() * total;
+    winner = available[available.length - 1];
+    for (const p of available) {
+      r -= p.stock;
+      if (r <= 0) break;
+    }
   }
 
   winner.stock -= 1;
@@ -181,7 +200,8 @@ export async function mockSpin(token) {
       name: winner.name,
       color: winner.color,
       segment_index: segmentIndex,
-      image_path: null,
+      image_path: winner.image_path ?? null,
+      description: winner.description ?? null,
     },
     remaining_stock: Object.fromEntries(db.prizes.map((p) => [p.id, p.stock])),
   };
@@ -203,4 +223,40 @@ export function mockCreateToken(name = 'Новый тестовый клиент
   });
   saveDb(db);
   return token;
+}
+
+/**
+ * Тестовые токены по числу призов (создаются один раз и переживают сброс
+ * до тех пор, пока база не пересоздана). Нужны для ссылок «гарантированно
+ * выиграть приз X»: каждый токен одноразовый, поэтому на каждый сектор — свой.
+ */
+export function mockPrizeTokens() {
+  const db = loadDb();
+  const tokens = [];
+  for (const p of db.prizes) {
+    let t = db.tokens.find((x) => x.note === `prize-test:${p.id}` && !x.used);
+    if (!t) {
+      const cid = db.clients.length + 1;
+      db.clients.push({
+        id: cid,
+        full_name: `Тест приза «${p.name}»`,
+        email: `prize${p.id}@example.com`,
+        phone: '',
+        order_no: `PRZ-${p.id}`,
+      });
+      t = {
+        token: hex32(),
+        client_id: cid,
+        used: 0,
+        prize_id: null,
+        spun_at: null,
+        expires_at: new Date(Date.now() + 30 * 864e5).toISOString(),
+        note: `prize-test:${p.id}`,
+      };
+      db.tokens.push(t);
+    }
+    tokens.push({ token: t.token, prizeId: p.id, name: p.name, color: p.color });
+  }
+  saveDb(db);
+  return tokens;
 }

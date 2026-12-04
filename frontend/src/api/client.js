@@ -17,6 +17,14 @@ import {
 
 const BASE = import.meta.env.VITE_API_URL || '';
 
+/**
+ * Путь к API. В dev (vite) и в стандартной сборке колесо отдаётся с корня
+ * сайта, а PHP лежит в подпапке /server-php/ — туда и ходим.
+ * Если бэкенд доступен по другому адресу — задайте VITE_API_BASE
+ * (например 'http://localhost:8080/luckywheel/server-php' или ''. '/api').
+ */
+const API_PATH = import.meta.env.VITE_API_BASE || '/server-php/api';
+
 export function isMockMode() {
   if (import.meta.env.VITE_MOCK === '1' || import.meta.env.VITE_MOCK === 'true') return true;
   try {
@@ -31,7 +39,7 @@ export function isMockMode() {
 }
 
 async function request(path, options = {}) {
-  const res = await fetch(`${BASE}/api/public.php?${path}`, {
+  const res = await fetch(`${BASE}${API_PATH}/public.php?${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...options,
   });
@@ -50,13 +58,28 @@ async function request(path, options = {}) {
   return data;
 }
 
+/**
+ * Тестовый параметр ?prize=<id> из URL страницы (работает и в hash-роутере:
+ * /#/spin/<token>?prize=3). Только для мок-режима: позволяет ссылками
+ * гарантированно «выпасть» на каждый конкретный сектор колеса.
+ */
+export function getForcedPrize() {
+  try {
+    // query до решётки (?mock=1&...) или после неё (#/spin/tok?prize=3)
+    const m = window.location.href.match(/[?&]prize=(\d+)/i);
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
 const MOCK = isMockMode();
 
 export const api = MOCK
   ? {
       getSegments: () => mockGetSegments(),
       getStatus: (token) => mockGetStatus(token),
-      spin: (token) => mockSpin(token),
+      spin: (token) => mockSpin(token, getForcedPrize()),
     }
   : {
       /** Сегменты колеса (названия/цвета призов) */

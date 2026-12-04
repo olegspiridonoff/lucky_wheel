@@ -25,7 +25,7 @@ final class Auth
         $st = Database::pdo()->prepare('SELECT * FROM admins WHERE username = ?');
         $st->execute([$username]);
         $admin = $st->fetch();
-        if ($admin && password_verify($password, $admin['password'])) {
+        if ($admin && password_verify($password, (string)($admin['password'] ?? $admin['password_hash'] ?? ''))) {
             $_SESSION['admin_id'] = (int)$admin['id'];
             $_SESSION['admin_user'] = $admin['username'];
             return true;

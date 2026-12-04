@@ -1,1 +1,2 @@
-frontend/dist/
+site/server-php/config/local-config.php
+*.sqlite

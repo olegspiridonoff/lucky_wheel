@@ -52,12 +52,73 @@ mysql -u root -p < sql/schema.sql
 ### 2. Бэкенд
 ```bash
 cd backend
-cp config/config.php.example config/config.php   # указать ДБ и email менеджера
-php scripts/create_admin.php admin <пароль>      # учётка администратора
-php -S localhost:8080 -t public public/router.php
+copy config\config.php.example config\config.php       # Windows (cp на Linux/macOS)
+copy config\local-config.php.example config\local-config.php
+#   config.php        — базовые/продовые настройки (структура, дефолты);
+#   local-config.php  — локальные переопределения: БД, SMTP, mail_transport, frontend_url.
+#   Если local-config.php нет, работает только config.php. Оба файла в .gitignore.
+php scripts/create_admin.php admin <пароль>            # учётка администратора
+php -S localhost:8080 -t public public/router.php      # dev-сервер PHP
 ```
 Админка: http://localhost:8080/admin/ (учётки, prizes/остатки, клиенты,
 генерация одноразовых ссылок, список выигрышей, настройки).
+
+Почта о выигрышах (`mail_transport`): `log` (письма в backend/logs/mail.log),
+`mail` (функция mail()), `smtp` (собственный SMTP-клиент в src/Mailer.php,
+настройки в секции `smtp` local-config.php: host/port/username/password/
+encryption ssl|starttls) или `phpmailer` (composer require phpmailer/phpmailer).
+
+#### Размещение за пределами встроенного PHP-сервера (Apache/nginx/IIS)
+Точка входа — `backend/public/index.php` (роутинг `/admin -> админка`,
+`/api/* -> api/*.php`). В репозитории готовы `backend/public/.htaccess` (Apache)
+и `backend/public/web.config` (IIS, нужен модуль URL Rewrite).
+**Document root должен указывать на `backend/public`** — иначе `/admin` отдаёт 404,
+потому что запрос уходит не в этот каталог. Подробности — в разделе «Запуск на IIS».
+
+#### Единый фронт (колесо + админка в одной папке)
+Фронтендов теперь два только в исходниках, а на сервере — ОДИН сайт:
+`vite build` выкладывает собранное колесо прямо в `backend\public`
+(`frontend/vite.config.js`: `build.outDir = '../backend/public'`,
+`emptyOutDir = false` — папка `admin\` при сборке не удаляется).
+
+```bash
+cd frontend && npm run build     # -> ../backend/public/index.html + assets/
+```
+
+Итоговая структура корня сайта (`backend\public`):
+```
+index.html, assets\   - колесо (SPA), http://localhost:8080/#/spin/<token>
+admin\index.html      - админка,     http://localhost:8080/admin/
+api\public.php        - публичный API колеса
+api\admin.php         - API админки
+index.php             - фронт-контроллер (всё, чего нет на диске)
+web.config / .htaccess- правила rewrite для IIS / Apache
+prizes\*.png          - картинки призов (опционально)
+```
+Никаких отдельных сайтов/портов/прокси для фронта — страница колеса и
+админка обращаются к `/api/...` на том же домене.
+
+#### Запуск на IIS (Windows)
+1. Установить PHP (Recommendations: VC redistributable + FastCGI) и включить роль
+   IIS с «Common HTTP Features → Static Content», «Application Development → CGI»
+   и модулем **URL Rewrite** (iis.net/download/urlrewrite — без него web.config игнорируется).
+2. Сайт IIS → Physical path = `<repo>\backend\public` (не корень репозитория!).
+   Порт, например, 8080. Это ЕДИНСТВЕННЫЙ сайт: колесо, админка и API — отсюда.
+3. Перед публикацией выполнить `npm run build` в `frontend` (сборка попадёт
+   в `backend\public` автоматически) и скопировать всю папку на сервер.
+4. Пул приложений: Managed pipeline = Integrated; проверить, что `.php`
+   обрабатывается FastCGI-модулем (PHP Handler на сайте).
+5. Права: чтение для `IUSR`/`IIS_IUSRS` на `backend\public`; запись на
+   `backend\logs` (для mail_transport=log).
+6. БД: установить MySQL, импортировать `sql\schema.sql`, создать
+   `config\config.php` и `config\local-config.php`, затем
+   `php scripts\create_admin.php admin <пароль>` (из каталога backend).
+7. Проверка: `http://localhost:8080/` → колесо;
+   `http://localhost:8080/api/public.php?action=segments` → JSON сегментов;
+   `http://localhost:8080/admin/` → форма входа.
+   Если `/admin` всё ещё 404 — URL Rewrite не установлен либо physical path
+   указан неверно; временный обход без rewrite: использовать прямые URL
+   `/admin/index.html`, `/api/public.php?...`, `/api/admin.php?...`.
 
 ### 3. Фронтенд (реальный API)
 ```bash

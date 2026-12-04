@@ -123,24 +123,30 @@ CREATE TABLE IF NOT EXISTS admins (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO admins (username, password) VALUES
-  ('admin', '$2y$10$YQndLhGmV2XnBt5oK4xS2eAa9H9c1gR8W0v1oQ2T3k7lF5PqXyJ1W')
+  ('admin', '$2y$10$iNwQE29YulXF4gJg87MxD.AXvcRIPMBY0XJ0q/fgVKH6oLQX3Uha2')
 ON DUPLICATE KEY UPDATE username = VALUES(username);
 -- ВНИМАНИЕ: если хеш выше не подходит вашему окружению, выполните
--- вход через PHP-скрипт backend/scripts/create_admin.php
+-- сгенерируйте новый: php scripts/create_admin.php admin <пароль> (или mysql: UPDATE admins SET password = ...)
 
 -- ------------------------------------------------------------
 -- Начальные призы (мерч завода KRZMI). Остаток задаёт админ.
 -- ------------------------------------------------------------
 INSERT INTO prizes (name, color, stock, initial_stock, sort_order) VALUES
   ('Банный халат',                    '#E74C3C', 2, 2, 1),
-  ('Большое банное полотенце',         '#E67E22', 5, 5, 2),
+  ('Полотенце',         '#E67E22', 5, 5, 2),
   ('Термос',                          '#F1C40F', 5, 5, 3),
   ('Рюкзак',                          '#2ECC71', 3, 3, 4),
   ('Термокружка',                     '#1ABC9C', 8, 8, 5),
   ('Безрукавка',                      '#3498DB', 4, 4, 6),
   ('Шоппер',                          '#9B59B6', 6, 6, 7),
   ('Панно',                           '#8E44AD', 3, 3, 8),
-  ('Ящик шампанского (4 бутылки)',     '#C0392B', 1, 1, 9),
-  ('Бутылочница (в форме АК-47)',      '#7F8C8D', 2, 2, 10),
-  ('Скидка 10% на следующий заказ',   '#2980B9', 50, 50, 11),
+  ('Шампанское',              '#C0392B', 1, 1, 9),
+  ('Бутылочница',             '#7F8C8D', 2, 2, 10),
+  ('Скидка 10%',              '#2980B9', 50, 50, 11),
   ('Худи',                            '#16A085', 4, 4, 12);
+
+-- ------------------------------------------------------------
+-- Миграция для УЖЕ установленных баз (выполнить один раз при обновлении):
+--   ALTER TABLE prizes ADD COLUMN description VARCHAR(500) DEFAULT NULL AFTER name;
+-- (в исходной схеме колонка description уже есть — правка нужна только старым инсталляциям)
+-- ------------------------------------------------------------

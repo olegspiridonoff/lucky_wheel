@@ -1,7 +1,7 @@
 <?php
 /**
  * Пример конфигурации. Скопируйте в config.php и укажите свои данные.
- * cp backend/config/config.php.example backend/config/config.php
+ * cp site/server-php/config/config.php.example site/server-php/config/config.php
  */
 return [
     'db' => [
@@ -21,7 +21,7 @@ return [
     'manager_email' => 'manager@krzmi.example',
     'mail_from'     => 'no-reply@krzmi.example',
 
-    // 'mail' | 'log' — log пишет письма в backend/logs/mail.log (удобно для разработки)
+    // 'mail' | 'log' — log пишет письма в server-php/logs/mail.log (удобно для разработки)
     'mail_transport' => 'log',
 
     // Секрет для подписи/генерации токенов

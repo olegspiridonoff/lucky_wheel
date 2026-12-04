@@ -47,6 +47,11 @@ export default function WinOverlay({ prize, onClose }) {
           Для уточнения условий и сроков получения приза с вами свяжется менеджер
         </p>
 
+        {/* Длинное описание приза (заполняется в админке, вкладка «Призы») */}
+        {prize.description ? (
+          <p className="win-desc">{prize.description}</p>
+        ) : null}
+
         <button className="btn btn-gold" onClick={onClose}>Отлично!</button>
       </div>
     </div>

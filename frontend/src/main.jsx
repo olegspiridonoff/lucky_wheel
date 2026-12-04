@@ -2,19 +2,31 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import SpinPage from './components/SpinPage.jsx';
 import { mockMode } from './api/client.js';
-import { mockTestTokens, mockCreateToken, resetMockDb } from './api/mock.js';
+import { mockTestTokens, mockCreateToken, mockPrizeTokens, resetMockDb } from './api/mock.js';
 import './styles/app.css';
 
 /**
  * Баннер режима тестирования (без бэкенда): быстрые ссылки на заранее
  * подготовленные токены, генерация нового токена и сброс "БД" в localStorage.
+ * Плюс ссылки «гарантированный выигрыш» для каждого конкретного приза
+ * (добавляют ?prize=<id> — мок вернёт именно этот сектор).
  */
 function MockBanner() {
   const [tokens, setTokens] = useState(mockTestTokens);
+  const [prizeLinks, setPrizeLinks] = useState([]);
+  const [open, setOpen] = useState(false);
 
   if (!mockMode) return null;
 
   const labels = ['клиент №1', 'клиент №2', 'клиент №3', 'просрочен', 'уже выигран'];
+
+  // Ссылки на каждый приз: свои одноразовые токены + ?prize=<id>.
+  // При повторном открытии панели для уже использованных токенов
+  // создаются свежие, поэтому набор ссылок всегда рабочий.
+  const refreshPrizeLinks = () => {
+    setPrizeLinks(mockPrizeTokens());
+    setOpen((o) => !o);
+  };
 
   return (
     <div className="mock-banner">
@@ -25,6 +37,9 @@ function MockBanner() {
             {labels[i] || 'новый'}
           </a>
         ))}
+        <a href="#" onClick={(e) => { e.preventDefault(); refreshPrizeLinks(); }}>
+          🎯 призы по ссылкам
+        </a>
         <a
           href="#"
           onClick={(e) => {
@@ -43,6 +58,7 @@ function MockBanner() {
             e.preventDefault();
             resetMockDb();
             setTokens(mockTestTokens);
+            setPrizeLinks([]);
             window.location.hash = `#/spin/${mockTestTokens[0]}`;
             window.location.reload();
           }}
@@ -50,6 +66,19 @@ function MockBanner() {
           ↺ сброс
         </a>
       </span>
+      {open && prizeLinks.length > 0 && (
+        <span className="mock-links mock-prize-links">
+          {prizeLinks.map((p) => (
+            <a
+              key={p.prizeId}
+              href={`#/spin/${p.token}?prize=${p.prizeId}`}
+              title={`Гарантированно выпадет: ${p.name}`}
+            >
+              <i className="mock-dot" style={{ background: p.color }} /> {p.name}
+            </a>
+          ))}
+        </span>
+      )}
     </div>
   );
 }
@@ -68,7 +97,8 @@ function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const m = route.match(/^#\/spin\/([a-f0-9]{32})$/i);
+  // Токен — первые 32 hex-символа после #/spin/; хвост вида ?prize=N допустим
+  const m = route.match(/^#\/spin\/([a-f0-9]{32})(?:\?|$)/i);
 
   return (
     <>
